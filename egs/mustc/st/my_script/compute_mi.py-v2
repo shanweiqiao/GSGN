@@ -1,0 +1,207 @@
+import os
+import math
+
+# data_path = "/home/zhangyuhao/TAB/data/mustc.en-de/st_multi_feature_raw"
+# vocab_file_name = "spm_unigram10000_st_share.vocab"
+# # vocab_file_name = "spm_unigram10000_st_share.txt"
+# vocab_file = open(data_path + "/" + vocab_file_name, "r", encoding="utf-8")
+# vocab_line = vocab_file.readline()
+
+x_word_set = {"词": 0.0}
+y_word_set = {"word": 0.0}
+align_set = {"词word": [{"pair": ["词", "word"], "freq": 0.0}]}
+y_vocab_list = []
+
+unit_root_path = "/home/zhangyuhao/TAB/data/mustc.en-de/st"
+# unit_train_file_name = "train.km"
+unit_train_file_name = "dev.km"
+tgt_text_root_path = "/home/zhangyuhao/TAB/shanweiqiao/Fairseq-S2T/egs/mustc/st/my_script/0521_raw_multi_feature_not_fix_fbank_enc"
+tgt_text_train_file_name = "my_output_text.dev"
+
+unit_train_file = open(unit_root_path + "/" + unit_train_file_name, "r", encoding="utf-8")
+tgt_text_train_file = open(tgt_text_root_path + "/" + tgt_text_train_file_name, "r", encoding="utf-8")
+
+unit_train_line = unit_train_file.readline()
+tgt_text_train_line = tgt_text_train_file.readline()
+
+x_all_word_num = 0
+y_all_word_num = 0
+xy_all_word_num = 0
+now_dealing_line = 0
+while unit_train_line:
+    unit_train_line_list = unit_train_line.strip("\n").strip(" ").split(" ")
+    tgt_text_train_line_part = tgt_text_train_line.strip("\n").strip(" ").split("\t")[1]
+    tgt_text_train_line_list = tgt_text_train_line_part.strip(" ").split(" ")
+    print(f"now_dealing_line is : {now_dealing_line}", end="")
+    for item in unit_train_line_list:
+        if item in x_word_set.keys():
+            x_word_set[item] += 1
+        else:
+            x_word_set[item] = 1
+        x_all_word_num += 1
+    for item in tgt_text_train_line_list:
+        if item in y_word_set.keys():
+            y_word_set[item] += 1
+        else:
+            y_word_set[item] = 1
+        y_all_word_num += 1
+        if item not in y_vocab_list:
+            y_vocab_list.append(item)
+    for xitem in unit_train_line_list:
+        for yitem in tgt_text_train_line_list:
+            temp_key = str(xitem) + str(yitem)
+            align_pair = [xitem, yitem]
+            if temp_key in align_set.keys():
+                align_set_list = align_set[temp_key]
+                has_keys = False
+                for idx in range(len(align_set_list)):
+                    if align_set_list[idx]["pair"] == align_pair:
+                        align_set_list[idx]["freq"] += 1
+                        has_keys = True
+                if not has_keys:
+                    align_set_dict = {"pair": align_pair, "freq": 1}
+                    align_set_list.append(align_set_dict)
+            else:
+                align_set_list = []
+                align_set_dict = {"pair": align_pair, "freq": 1}
+                align_set_list.append(align_set_dict)
+            
+            align_set[temp_key] = align_set_list
+            xy_all_word_num += 1
+    print(f"align_set is : {align_set}")
+    exit(0)
+    unit_train_line = unit_train_file.readline()
+    tgt_text_train_line = tgt_text_train_file.readline()
+    now_dealing_line += 1
+
+x_word_set["all_word_num"] = x_all_word_num
+y_word_set["all_word_num"] = y_all_word_num
+align_set["all_word_num"] = xy_all_word_num
+
+unit_train_file.close()
+tgt_text_train_file.close()
+
+for key in x_word_set.keys():
+    if key != "all_word_num":
+        x_word_set[key] = x_word_set[key] / x_word_set["all_word_num"]
+
+for key in y_word_set.keys():
+    if key != "all_word_num":
+        y_word_set[key] = y_word_set[key] / y_word_set["all_word_num"]
+
+for key in align_set.keys():
+    if key != "all_word_num":
+        align_set_list = align_set[key]
+        for idx in range(len(align_set_list)):
+            align_set_list[idx]["freq"] = align_set_list[idx]["freq"] / align_set["all_word_num"]
+        align_set[key] = align_set_list
+
+test_x = 0
+test_y = 0
+test_xy = 0
+
+for key in x_word_set.keys():
+    if key != "all_word_num":
+        test_x += x_word_set[key]
+for key in y_word_set.keys():
+    if key != "all_word_num":
+        test_y += y_word_set[key]
+for key in align_set.keys():
+    if key != "all_word_num":
+        align_set_list = align_set[key]
+        for idx in range(len(align_set_list)):
+            test_xy += align_set_list[idx]["freq"]
+
+class mi_class:
+    def __init__(self, x_word_set, y_word_set, align_set):
+        self.x_word_set = x_word_set
+        self.y_word_set = y_word_set
+        self.align_set = align_set
+
+    def func_px(self, word, flag):
+        prob = x_word_set[word]
+        if flag:
+            return prob
+        else:
+            return 1 - prob
+
+    def func_py(self, word, flag):
+        prob = y_word_set[word]
+        if flag:
+            return prob
+        else:
+            return 1 - prob
+
+    def func_pxy(self, wordx, wordy, flagx, flagy):
+        temp_list = [wordx, wordy]
+        prob = 0
+        prob_list = [0 for i in range(4)]
+        temp_key = str(wordx) + str(wordy)
+        for str_item in align_set.keys():
+            align_set_list = align_set[str_item]
+            if wordx not in str_item and wordy not in str_item :
+                for idx in range(len(align_set_list)):
+                    prob_list[3] = prob_list[3] + align_set_list[idx]["freq"]
+            if wordx in str_item and wordy not in str_item:
+                for idx in range(len(align_set_list)):
+                    if align_set_list[idx]["pair"][0] == wordx:
+                        prob_list[1] = prob_list[1] + align_set_list[idx]["freq"]
+                    else:
+                        prob_list[3] = prob_list[3] + align_set_list[idx]["freq"]
+            if wordx not in str_item and wordy in str_item:
+                for idx in range(len(align_set_list)):
+                    if align_set_list[idx]["pair"][1] == wordy:
+                        prob_list[2] = prob_list[2] + align_set_list[idx]["freq"]
+                    else:
+                        prob_list[3] = prob_list[3] + align_set_list[idx]["freq"]
+            if wordx in str_item and wordy in str_item:
+                for idx in range(len(align_set_list)):
+                    if align_set_list[idx]["pair"][0] == wordx and align_set_list[idx]["pair"][1] == wordy:
+                        prob_list[0] = prob_list[0] + align_set_list[idx]["freq"]
+                    else:
+                        prob_list[3] = prob_list[3] + align_set_list[idx]["freq"]
+
+
+            if flagx and flagy:
+                if item["pair"] == temp_list:
+                    prob = item["freq"]
+                    return prob
+            if flagx and not flagy:
+                if item["pair"][0] == wordx:
+                    prob += item["freq"]
+            if not flagx and flagy:
+                if item["pair"][1] == wordy:
+                    prob += item["freq"]
+            if not flagx and not flagy:
+                if item["pair"][0] != wordx and item["pair"][1] != wordy:
+                    prob += item["freq"]
+                    
+        return prob_list
+
+    def mi_function_paper(self, xitem, yset):
+        prob_list = []
+        prob_tag_list = [[True, True], [True, False], [False, True], [False, False]]    
+        for yitem in yset:
+            prob_for_word = 0
+            for temp_tag in prob_tag_list:
+                px = self.func_px(xitem, temp_tag[0])
+                py = self.func_py(yitem, temp_tag[1])
+                pxpy = px * py
+                pxy = self.func_pxy(xitem, yitem, temp_tag[0], temp_tag[1])
+                temp_prob = pxy * math.log(pxy / pxpy)
+                prob_for_word += temp_prob
+            prob_list.append(prob_for_word)
+        return prob_list
+
+    def mi_function(self, func_pxy, func_px, func_py, xitem, yitem):
+        pxpy = func_px(xitem, True) * func_py(yitem, True)
+        pxy = func_pxy(xitem, yitem, True, True)
+        prob_for_word = pxy * math.log(pxy / pxpy)
+        return prob_for_word
+
+mi_for_unit = mi_class(x_word_set, y_word_set, align_set)
+
+for x_word in x_word_set.keys():
+
+    mi_for_unit.mi_function_paper(x_word, y_vocab_list)
+    x_word

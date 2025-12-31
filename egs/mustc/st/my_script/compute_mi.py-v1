@@ -1,0 +1,167 @@
+import os
+import math
+
+x_word_set = {"词": 0.0}
+y_word_set = {"word": 0.0}
+align_set = {"词word": [{"pair": ["词", "word"], "freq": 0.0}]}
+
+data_root_path = "/home/zhangyuhao/TAB/data/mustc.en-de/st"
+unit_train_file_name = "train.km"
+unit_train_file = open(data_root_path + "/" + unit_train_file_name, "r", encoding="utf-8")
+
+all_word_num = 0
+unit_train_line = unit_train_file.readline()
+while unit_train_line:
+    unit_train_line_list = unit_train_line.strip("\n").strip(" ").split(" ")
+    for item in unit_train_line_list:
+        if item in x_word_set.keys():
+            x_word_set[item] += 1
+        else:
+            x_word_set[item] = 1
+        all_word_num += 1
+    unit_train_line = unit_train_file.readline()
+x_word_set["all_word_num"] = all_word_num
+unit_train_file.close()
+
+tgt_text_train_file_name = ""
+tgt_text_train_file = open(data_root_path + "/" + tgt_text_train_file_name, "r", encoding="utf-8")
+
+all_word_num = 0
+tgt_text_train_line = tgt_text_train_file.readline()
+while tgt_text_train_line:
+    tgt_text_train_line_list = tgt_text_train_line.strip("\n").strip(" ").split(" ")
+    for item in unit_train_line_list:
+        if item in x_word_set.keys():
+            x_word_set[item] += 1
+        else:
+            x_word_set[item] = 1
+        xall_word_num += 1
+    for item in tgt_text_train_line_list:
+        if item in y_word_set.keys():
+            y_word_set[item] += 1
+        else:
+            y_word_set[item] = 1
+        all_word_num += 1
+    tgt_text_train_line = tgt_text_train_file.readline()
+y_word_set["all_word_num"] = all_word_num
+tgt_text_train_file.close()
+
+unit_train_file = open(data_root_path + "/" + unit_train_file_name, "r", encoding="utf-8")
+tgt_text_train_file = open(data_root_path + "/" + tgt_text_train_file_name, "r", encoding="utf-8")
+
+unit_train_line = unit_train_file.readline()
+tgt_text_train_line = tgt_text_train_file.readline()
+
+x_all_word_num = 0
+y_all_word_num = 0
+xy_all_word_num = 0
+while unit_train_line:
+    unit_train_line_list = unit_train_line.strip("\n").strip(" ").split(" ")
+    tgt_text_train_line_list = tgt_text_train_line.strip("\n").strip(" ").split(" ")
+    
+    for item in unit_train_line_list:
+        if item in x_word_set.keys():
+            x_word_set[item] += 1
+        else:
+            x_word_set[item] = 1
+        x_all_word_num += 1
+    for item in tgt_text_train_line_list:
+        if item in y_word_set.keys():
+            y_word_set[item] += 1
+        else:
+            y_word_set[item] = 1
+        y_all_word_num += 1
+    for xitem in unit_train_line_list:
+        for yitem in tgt_text_train_line_list:
+            temp_key = str(xitem) + str(yitem)
+            align_pair = [xitem, yitem]
+            if temp_key in align_set.keys():
+                align_set_list = align_set[temp_key]
+                has_keys = False
+                for idx in range(len(align_set_list)):
+                    if align_set_list[idx]["pair"] == align_pair:
+                        align_set_list[idx]["freq"] += 1
+                        has_keys = True
+                if not has_keys:
+                    align_set_dict = {"pair": align_pair, "freq": 1}
+                    align_set_list.append(align_set_dict)
+            else:
+                align_set_list = []
+                align_set_dict = {"pair": align_pair, "freq": 1}
+                align_set_list.append(align_set_dict)
+            
+            align_set[temp_key] = align_set_list
+            xy_all_word_num += 1
+
+    unit_train_line = unit_train_file.readline()
+    tgt_text_train_line = tgt_text_train_file.readline()
+x_word_set["all_word_num"] = x_all_word_num
+y_word_set["all_word_num"] = y_all_word_num
+align_set["all_word_num"] = xy_all_word_num
+
+unit_train_file.close()
+tgt_text_train_file.close()
+
+for key in x_word_set.keys():
+
+
+class mi_class:
+    def __init__(self, x_word_set, y_word_set, align_set):
+        self.x_word_set = x_word_set
+        self.y_word_set = y_word_set
+        self.align_set = align_set
+
+    def func_px(self, word, flag):
+        prob = x_word_set[word]
+        if flag:
+            return prob
+        else:
+            return 1 - prob
+
+    def func_py(self, word, flag):
+        prob = y_word_set[word]
+        if flag:
+            return prob
+        else:
+            return 1 - prob
+
+    def func_pxy(self, wordx, wordy, flagx, flagy):
+        temp_list = [wordx, wordy]
+        rev_temp_list = [wordy, wordx]
+        prob = 0
+        for item in align_set:
+            if flagx and flagy:
+                if item["pair"] == temp_list or item["pair"] == rev_temp_list:
+                    prob = item["freq"]
+                    return prob
+            if flagx and not flagy:
+                if item["pair"][0] == wordx:
+                    prob += item["freq"]
+            if not flagx and flagy:
+                if item["pair"][1] == wordy:
+                    prob += item["freq"]
+            if not flagx and not flagy:
+                if item["pair"][0] != wordx and item["pair"][1] != wordy:
+                    prob += item["freq"]
+        return prob
+
+    def mi_function_paper(self, func_pxy, func_px, func_py, xitem, yset):
+        prob_list = []
+        prob_tag_list = [[True, True], [True, False], [False, True], [False, False]]    
+        for yitem in yset:
+            prob_for_word = 0
+            for temp_tag in prob_tag_list:
+                pxpy = func_px(xitem, temp_tag[0]) * func_py(yitem, temp_tag[1])
+                pxy = func_pxy(xitem, yitem, temp_tag[0], temp_tag[1])
+                temp_prob = pxy * math.log(pxy / pxpy)
+                prob_for_word += temp_prob
+            prob_list.append(prob_for_word)
+        return prob_list
+
+    def mi_function(self, func_pxy, func_px, func_py, xitem, yitem):
+        pxpy = func_px(xitem, True) * func_py(yitem, True)
+        pxy = func_pxy(xitem, yitem, True, True)
+        prob_for_word = pxy * math.log(pxy / pxpy)
+        return prob_for_word
+
+

@@ -1,0 +1,333 @@
+
+set -e
+#set -u
+set -o pipefail
+export PYTHONIOENCODING=UTF-8
+
+
+dec_model=checkpoint_best.pt
+n_average=10
+beam_size=5
+len_penalty=1.0
+beam_size=(4 5 6 7 8 9 10 11)
+len_penalty=(0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4)
+device=(0 1 2 3)
+
+ckpt_path="/home/ma-user/work/s50042884/TAB/checkpoints/mustc.en-es/st/"
+
+fbank_model="0823_su2t_base_nottune_baseline_fbank_only/"
+# unit_model="0824_su2t_base_nottune_baseline_unit_only/"
+concat_model="0825_su2t_base_nottune_baseline_same_emb_cat/"
+gate_model="0821_su2t_base_nottune_baseline_ctc_f0.3_u0.3_inter0_after_fusion@layer_f0_u0notshare@double_linear_gating_grad_fix@max_token@fbank_direction_new_fix_orth_fix/"
+drop_model="0824_drop_unit_with_epoch_eachp_fix@f.0_u.0_5epoch_f.8_u.2_25epoch_f.2_u.0/"
+
+run_script="run.sh-only-asr-enc-nottune"
+
+for beam_item in "${beam_size[@]}"; do
+    echo "beam is ${beam_item}"
+
+    for len_penalty_item in "${len_penalty[@]}"; do
+        echo "lp is ${len_penalty_item}."
+
+        rm -rf ${output_log_dir}
+
+        # for gpu_idx in "${device[@]}"; do
+        #     echo "gpu id is ${gpu_idx}." &
+        #     sleep 5s &
+        #     echo "gpu id after sleep is ${gpu_idx}." 
+        # done 
+
+        model_path_fbank=${ckpt_path}${fbank_model}
+        # model_path_unit=${ckpt_path}${unit_model}
+        model_path_concat=${ckpt_path}${concat_model}
+        model_path_gate=${ckpt_path}${gate_model}
+        model_path_drop=${ckpt_path}${drop_model}
+
+        output_log_dir="decode_search_log"
+        mkdir -p ${output_log_dir}
+
+        fbank_log="${output_log_dir}/fbank_decode.log"
+        # unit_log="${output_log_dir}/unit_decode.log"
+        concat_log="${output_log_dir}/concat_decode.log"
+        gate_log="${output_log_dir}/gate_decode.log"
+        drop_log="${output_log_dir}/drop_decode.log"
+
+        fbank_run="${model_path_fbank}${run_script} --stage 2 --stop_stage 2 --exp_name ${fbank_model} --device 0 --gpu_num 1 --dec_model ${dec_model} --n_average ${n_average} --beam_size ${beam_item} --len_penalty ${len_penalty_item} > ${fbank_log} 2>&1"
+        # unit_run="${model_path_unit}${run_script} --stage 2 --stop_stage 2 --exp_name ${fbank_model} --device 0 --gpu_num 1 --dec_model ${dec_model} --n_average ${n_average} --beam_size ${beam_item} --len_penalty ${len_penalty_item} > ${unit_log} 2>&1"
+        concat_run="${model_path_concat}${run_script} --stage 2 --stop_stage 2 --exp_name ${fbank_model} --device 1 --gpu_num 1 --dec_model ${dec_model} --n_average ${n_average} --beam_size ${beam_item} --len_penalty ${len_penalty_item} > ${concat_log} 2>&1"
+        gate_run="${model_path_gate}${run_script} --stage 2 --stop_stage 2 --exp_name ${fbank_model} --device 2 --gpu_num 1 --dec_model ${dec_model} --n_average ${n_average} --beam_size ${beam_item} --len_penalty ${len_penalty_item} > ${gate_log} 2>&1"
+        drop_run="${model_path_drop}${run_script} --stage 2 --stop_stage 2 --exp_name ${fbank_model} --device 3 --gpu_num 1 --dec_model ${dec_model} --n_average ${n_average} --beam_size ${beam_item} --len_penalty ${len_penalty_item} > ${drop_log} 2>&1"
+
+        bash -c "${fbank_run}" &
+        pid_fbank=$!
+        # bash -c "${unit_run}" &
+        # pid_unit=$!
+        bash -c "${concat_run}" &
+        pid_concat=$!
+        bash -c "${gate_run}" &
+        pid_gate=$!
+        bash -c "${drop_run}" &
+        pid_drop=$!
+
+        wait $pid_fbank
+        # wait $pid_unit
+        wait $pid_concat
+        wait $pid_gate
+        wait $pid_drop
+
+        fbank_log=$(cat "$fbank_log")
+        # cat "$unit_log"
+        concat_log=$(cat "$concat_log")
+        gate_log=$(cat "$gate_log")
+        drop_log=$(cat "$drop_log")
+
+        echo "fbank_log is : ${fbank_log}"
+        echo "concat_log is : ${concat_log}"
+        echo "gate_log is : ${gate_log}"
+        echo "drop_log is : ${drop_log}"
+
+        exit
+
+    done
+    wait
+done
+
+
+
+# eval=1
+# time=$(date "+%m%d_%H%M")
+
+# stage=1
+# stop_stage=1
+
+# ######## hardware ########
+# # devices
+# device=(4,5,6,7)
+# gpu_num=4
+# update_freq=2 #5 #4 #2 #- #20 #16 #8 #10
+
+# root_dir=/home/s50042884/my_code/TAB
+# code_dir=${root_dir}/Fairseq-S2T
+# root_data_dir=/home/s50042884/my_code/TAB
+# pwd_dir=$PWD
+
+# encoder_arch="middel_fusion_clean" #"middel_fusion_clean" #"middel_fusion_clean_drop" "middel_fusion_clean_drop_stage"
+
+# # fusion method
+# dim_alignment=0
+# len_alignment="padding_base_fbank"
+# fusion_func="double_linear_gating_grad" #"same_emb_cat" #"linear_sum_gating"
+# pass_param=0
+# fusion_feature_pre_encoder=1
+
+# use_mi_value=0
+# hubert_down_sampling=1
+# use_feature_layernorm=1
+# use_kmeans_center_embeding=0
+
+# incorporate_by_attn=0
+# incorporate_after_fbank_encoder=0
+# attn_do_fusion_and_alignment=0
+# pnet_drop_mode="None"
+# pnet_drop_value=1
+
+# # "middel_fusion_clean_drop_stage" S2TTransformerEncoder_Valid_Clean_Drop_Stage
+# fusion_after_n_layer_fbank=0 #6
+# fusion_after_n_layer_unit=0 #0
+# # fbank_unit_encoder_share=0
+# after_ctc_loss="after_fusion"
+# add_bottom_encoder=0
+# inter_ctc_layer=0
+# unit_fusion_direct=0
+# pre_down_sample_fusion=0
+# pnet_drop_mode="drop_unit_with_epoch_eachp_fix"
+# pnet_drop_value=0.8
+# gate_init_func="None"
+# begin_fusion_epoch=0
+# pre_n_layer_before_ctc=0
+# drop_fbank_p1=0.7
+# drop_unit_p1=0.1
+# drop_epoch1=10
+# drop_fbank_p2=0.5
+# drop_unit_p2=0.3
+# drop_epoch2=25
+# drop_fbank_p3=0.3
+# drop_unit_p3=0.0
+
+# # grad constrain
+# gating_grad_loss="fbank_direction_new_fix" #"fbank_direction_new_fix_orth"
+
+# # dataset
+# src_lang=en
+# tgt_lang=fr #de
+# lang=${src_lang}-${tgt_lang}
+
+# dataset=mustc.${lang}
+# #task=speech_to_text
+# #task=speech_to_text_multi_feature
+# task=speech_with_unit_to_text
+# vocab_type=unigram
+# asr_vocab_size=5000
+# vocab_size=10000
+# share_dict=1
+# speed_perturb=0
+# lcrm=0
+# tokenizer=0
+# use_raw_audio=0
+
+# use_specific_dict=1
+# specific_dir=${code_dir}/egs/vocabs/${dataset}
+# asr_vocab_prefix=spm_unigram10000_st_share
+# st_vocab_prefix=spm_unigram10000_st_share
+
+# org_data_dir=${root_data_dir}/data/${dataset}
+# data_dir=${root_data_dir}/data/${dataset}/st
+# train_split=train
+# valid_split=dev
+# test_split=tst-COMMON
+# test_subset=dev,tst-COMMON
+
+# # exp
+# exp_prefix=$(date "+%m%d")
+# #new_code@middel_fusion_drop_unit@LN@down_sample@ctc_f0.3_u0.3_inter0_after_fusion@layer_f0_u0share@double_linear_gating_grad@fbank_direction_fix@strict@drop_unit_with_epoch_eachp_fix@f.2_u.0_5epoch_f.6_u.2_25epoch_f.2_u.0
+# extra_tag=double_linear_gating_grad@fbank_direction_new_fix #double_linear_gating_grad_fix@fbank_direction_new_fix@target_same_size@target_fix@branch_fusion_with_cp_fix_randdrop@.7.1
+# extra_parameter=
+# exp_tag=baseline
+# exp_name=
+
+# # config
+# train_config=su2t_base_nottune
+
+# # training setting
+# fp16=1
+# max_tokens=40000 #8000 #10000 #20000 #- #8000 #10000 #20000 #16000
+# step_valid=0
+# bleu_valid=0
+
+# # decoding setting
+# sacrebleu=1
+# dec_model=checkpoint_best.pt
+# n_average=10
+# beam_size=5
+# len_penalty=1.0
+# beam_size=5
+# len_penalty=1.0
+
+# if [[ ${share_dict} -eq 1 ]]; then
+# 	data_config=config_share.yaml
+# else
+# 	data_config=config.yaml
+# fi
+# if [[ ${speed_perturb} -eq 1 ]]; then
+#     data_dir=${data_dir}_sp
+#     exp_prefix=${exp_prefix}_sp
+# fi
+# if [[ ${lcrm} -eq 1 ]]; then
+#     data_dir=${data_dir}_lcrm
+#     exp_prefix=${exp_prefix}_lcrm
+# fi
+# if [[ ${use_specific_dict} -eq 1 ]]; then
+#     data_dir=${data_dir}
+#     exp_prefix=${exp_prefix}
+# fi
+# if [[ ${tokenizer} -eq 1 ]]; then
+#     data_dir=${data_dir}_tok
+#     exp_prefix=${exp_prefix}_tok
+# fi
+# if [[ ${use_raw_audio} -eq 1 ]]; then
+#     data_dir=${data_dir}_raw
+#     exp_prefix=${exp_prefix}_raw
+# fi
+
+# . ./local/parse_options.sh || exit 1;
+
+# if [[ -z ${exp_name} ]]; then
+#     config_string=${train_config//,/_}
+#     exp_name=${exp_prefix}_${config_string}_${exp_tag}
+#     if [[ -n ${extra_tag} ]]; then
+#         exp_name=${exp_name}_${extra_tag}
+#     fi
+# fi
+# model_dir=${root_dir}/checkpoints/${dataset}/st/${exp_name}
+
+# if [ ${stage} -le -1 ] && [ ${stop_stage} -ge -1 ]; then
+#     echo "stage -1: Data Download"
+#     # pass
+# fi
+
+# if [ ${stage} -le 2 ] && [ ${stop_stage} -ge 2 ]; then
+#     echo "stage 2: ST Decoding"
+#     if [[ ${n_average} -ne 1 ]]; then
+#         # Average models
+# 		dec_model=avg_${n_average}_checkpoint.pt
+#     if [[ ! -f ${model_dir}/${dec_model} ]]; then
+#         cmd="python ${code_dir}/scripts/average_checkpoints.py
+#         --inputs ${model_dir}
+#         --num-best-checkpoints ${n_average}
+#         --output ${model_dir}/${dec_model}"
+#         echo -e "\033[34mRun command: \n${cmd} \033[0m"
+#         [[ $eval -eq 1 ]] && eval $cmd
+#     fi
+# 	else
+# 		dec_model=${dec_model}
+# 	fi
+
+#     # if [[ -z ${device} || ${#device[@]} -eq 0 ]]; then
+# 	# 	if [[ ${gpu_num} -eq 0 ]]; then
+# 	# 		device=""
+# 	# 	else
+#     #   source ./local/utils.sh
+#     #   device=$(get_devices $gpu_num 0)
+# 	# 	fi
+#     # fi
+#     # export CUDA_VISIBLE_DEVICES=${device}
+
+#     suffix=beam${beam_size}_alpha${len_penalty}_tokens${max_tokens}
+#     if [[ ${n_average} -ne 1 ]]; then
+#         suffix=${suffix}_${n_average}
+#     fi
+#     if [[ ${sacrebleu} -eq 1 ]]; then
+#         suffix=${suffix}_sacrebleu
+#     else
+#         suffix=${suffix}_multibleu
+#     fi
+# 	result_file=${model_dir}/decode_result_${suffix}
+# 	[[ -f ${result_file} ]] && rm ${result_file}
+
+#     export CUDA_VISIBLE_DEVICES=${device_now}
+#     test_subset=${test_subset//,/ }
+# 	for subset in ${test_subset[@]}; do
+#         subset=${subset}
+#   		cmd="python ${code_dir}/fairseq_cli/generate.py
+#         ${data_dir}
+#         --config-yaml ${data_config}
+#         --gen-subset ${subset}
+#         --task ${task}
+#         --path ${model_dir}/${dec_model}
+#         --results-path ${model_dir}
+#         --max-tokens ${max_tokens}
+#         --beam ${beam_size}
+#         --lenpen ${len_penalty}"
+#         if [[ ${sacrebleu} -eq 1 ]]; then
+#             cmd="${cmd}
+#         --scoring sacrebleu"
+#             if [[ ${tokenizer} -eq 1 ]]; then
+#             cmd="${cmd}
+#         --tokenizer moses
+#         --source-lang ${src_lang}
+#         --target-lang ${tgt_lang}"
+#             fi
+#         fi
+
+#     	echo -e "\033[34mRun command: \n${cmd} \033[0m"
+#       if [[ $eval -eq 1 ]]; then
+#         eval $cmd
+#         echo "" >> ${result_file}
+#         tail -n 1 ${model_dir}/generate-${subset}.txt >> ${result_file}
+#         mv ${model_dir}/generate-${subset}.txt ${model_dir}/generate-${subset}-${suffix}.txt
+#         mv ${model_dir}/translation-${subset}.txt ${model_dir}/translation-${subset}-${suffix}.txt
+#       fi
+# 	done
+# 	echo
+#       cat ${result_file}
+# fi
