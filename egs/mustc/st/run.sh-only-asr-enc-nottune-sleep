@@ -1,7 +1,5 @@
 #! /bin/bash
-# echo "sleeping"
-# sleep 10h
-# echo "doing"
+# sleep 2h
 # Processing MuST-C Datasets
 
 # Copyright 2021 Natural Language Processing Laboratory 
@@ -22,28 +20,28 @@ stop_stage=2
 
 ######## hardware ########
 # devices
-device=(1) #(4,5,6,7)
-gpu_num=1 #4
-update_freq=2 #5 #4 #2 #- #20 #16 #8 #10
+device=(5,6)
+gpu_num=2
+update_freq=4 #5 #4 #2 #- #20 #16 #8 #10
 
 root_dir=/home/s50042884/my_code/TAB
 code_dir=${root_dir}/Fairseq-S2T
-root_data_dir=/home/s50042884/my_code/TAB
+root_data_dir=/home/s50042884/my_code/TAB/
 pwd_dir=$PWD
 
-encoder_arch="middel_fusion_clean_drop_stage" #"middel_fusion_clean" #"middel_fusion_clean_drop" "middel_fusion_clean_drop_stage"
+encoder_arch="middel_fusion_clean" #"middel_fusion_clean" #"middel_fusion_clean_drop" "middel_fusion_clean_drop_stage"
 
 # fusion method
 dim_alignment=0
 len_alignment="padding_base_fbank"
-fusion_func="double_linear_gating_grad" #"same_emb_cat" #"linear_sum_gating"
+fusion_func="linear_sum_gating"
 pass_param=0
 fusion_feature_pre_encoder=1
 
 use_mi_value=0
 hubert_down_sampling=1
 use_feature_layernorm=1
-use_kmeans_center_embeding=0
+use_kmeans_center_embeding=1
 
 incorporate_by_attn=0
 incorporate_after_fbank_encoder=0
@@ -67,15 +65,15 @@ pnet_drop_value=1
 # inter_ctc_layer=0
 # unit_fusion_direct=0
 
-# # "middel_fusion_clean" S2TTransformerEncoder_Valid_Clean
-# fusion_after_n_layer_fbank=4 #6
-# fusion_after_n_layer_unit=4 #0
-# # fbank_unit_encoder_share=0
-# after_ctc_loss="before_fusion"
-# add_bottom_encoder=0
-# inter_ctc_layer=0
+# "middel_fusion_clean" S2TTransformerEncoder_Valid_Clean
+fusion_after_n_layer_fbank=4 #6
+fusion_after_n_layer_unit=4 #0
+# fbank_unit_encoder_share=0
+after_ctc_loss="before_fusion"
+add_bottom_encoder=0
+inter_ctc_layer=8
 # unit_fusion_direct=0
-# pre_down_sample_fusion=0
+pre_down_sample_fusion=0
 
 # # "middel_fusion_clean_drop" S2TTransformerEncoder_Valid_Clean_Drop
 # fusion_after_n_layer_fbank=0 #6
@@ -90,36 +88,24 @@ pnet_drop_value=1
 # pnet_drop_value=1
 # gate_init_func="None"
 
-# "middel_fusion_clean_drop_stage" S2TTransformerEncoder_Valid_Clean_Drop_Stage
-fusion_after_n_layer_fbank=0 #6
-fusion_after_n_layer_unit=0 #0
-# fbank_unit_encoder_share=0
-after_ctc_loss="after_fusion"
-add_bottom_encoder=0
-inter_ctc_layer=0
-unit_fusion_direct=0
-pre_down_sample_fusion=0
-pnet_drop_mode="branch_fusion_with_cp_fix_randdrop_target"
-pnet_drop_value=0.8
+# # "middel_fusion_clean_drop_stage" S2TTransformerEncoder_Valid_Clean_Drop_Stage
+# fusion_after_n_layer_fbank=0 #6
+# fusion_after_n_layer_unit=0 #0
+# # fbank_unit_encoder_share=0
+# after_ctc_loss="after_fusion"
+# add_bottom_encoder=0
+# inter_ctc_layer=0
+# # unit_fusion_direct=0
+# pre_down_sample_fusion=0
+# pnet_drop_mode="newcode_drop_paper"
+# pnet_drop_value=1
 gate_init_func="None"
 begin_fusion_epoch=0
 pre_n_layer_before_ctc=0
-drop_fbank_p1=0.8
-drop_unit_p1=0.0
-drop_epoch1=8
-drop_fbank_p2=0.5
-drop_unit_p2=0.2
-drop_epoch2=22
-drop_fbank_p3=0.3
-drop_unit_p3=0.0
-pre_down_sample_once=0
-
-# grad constrain
-gating_grad_loss="fbank_direction_new_fix_orth"
 
 # dataset
 src_lang=en
-tgt_lang=fr #es #fr #de
+tgt_lang=de
 lang=${src_lang}-${tgt_lang}
 
 dataset=mustc.${lang}
@@ -149,11 +135,10 @@ test_subset=dev,tst-COMMON
 
 # exp
 exp_prefix=$(date "+%m%d")
-#new_code@middel_fusion_drop_unit@LN@down_sample@ctc_f0.3_u0.3_inter0_after_fusion@layer_f0_u0share@double_linear_gating_grad@fbank_direction_fix@strict@drop_unit_with_epoch_eachp_fix@f.2_u.0_5epoch_f.6_u.2_25epoch_f.2_u.0
-extra_tag= #double_linear_gating_grad@branch_fusion_with_cp_fix_randdrop_target@fbank_direction_new_fix_orth@f.3_u.0_8epoch_f.5_u.3_25epoch_f.3_u.0 #pretrain_asr_pretain_transformer@double_linear_gating_grad@fbank_direction_new_fix_orth@branch_fusion_with_cp_fix_randdrop_target@f.3_u.0_8epoch_f.5_u.2_25epoch_f.3_u.0
+extra_tag= #new_code@middel_fusion@LN@kmeans-emb@down_sample@ctc_f0.3_u0.3_inter8_before_fusion@layer_f4_u4notshare@linear_sum_gating_Sigmoid@max_token
 extra_parameter=
 exp_tag=baseline
-exp_name=yundao_branch_fusion_with_cp_fix_randdrop_target@fbank_direction_new_fix_orth@drop_unit_with_epoch_eachp_fix@f.8_u.0_8epoch_f.5_u.2_22epoch_f.3_u.0
+exp_name=0718_su2t_base_nottune_baseline_new_code@middel_fusion@LN@kmeans-emb@down_sample@ctc_f0.3_u0.3_inter8_before_fusion@layer_f4_u4notshare@linear_sum_gating_Sigmoid@max_token
 
 # config
 train_config=su2t_base_nottune
@@ -355,10 +340,6 @@ if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
         idx=$((idx + 1))
     done
 
-    # cp 修改的代码
-    cp -r ${code_dir}/fairseq/models/speech_to_text ${model_dir}
-    cp -r ${code_dir}/fairseq/criterions ${model_dir}
-    
     cmd="python3 -u ${code_dir}/fairseq_cli/train.py
         ${data_dir}
         --config-yaml ${data_config}
@@ -381,29 +362,13 @@ if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
         --encoder-arch ${encoder_arch}
         --inter-ctc-layer ${inter_ctc_layer}
         --add-bottom-encoder ${add_bottom_encoder}
+        --unit-fusion-direct ${unit_fusion_direct}
         --fbank-unit-encoder-share ${fbank_unit_encoder_share}
         --gate-init-func ${gate_init_func}
         --begin-fusion-epoch ${begin_fusion_epoch}
         --pre-n-layer-before-ctc ${pre_n_layer_before_ctc}
-        --drop-fbank-p1 ${drop_fbank_p1}
-        --drop-unit-p1 ${drop_unit_p1}
-        --drop-epoch1 ${drop_epoch1}
-        --drop-fbank-p2 ${drop_fbank_p2}
-        --drop-unit-p2 ${drop_unit_p2}
-        --drop-epoch2 ${drop_epoch2}
-        --drop-fbank-p3 ${drop_fbank_p3}
-        --drop-unit-p3 ${drop_unit_p3}
-        --gating-grad-loss ${gating_grad_loss}
         --pass-param ${pass_param}"
 
-    if [[ $pre_down_sample_once -eq 1 ]]; then
-        cmd="${cmd}
-        --pre-down-sample-once"
-    fi
-    if [[ $unit_fusion_direct -eq 1 ]]; then
-        cmd="${cmd}
-        --unit-fusion-direct"
-    fi
     if [[ $use_feature_layernorm -eq 1 ]]; then
         cmd="${cmd}
         --use-feature-layernorm"

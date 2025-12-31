@@ -1988,8 +1988,6 @@ class S2TTransformerEncoder_clean_drop(FairseqEncoder):
         self.use_audio_encoder_unit_feature = args.use_audio_encoder_unit_feature
         if self.use_audio_encoder_fbank_feature and self.use_audio_encoder_unit_feature:
             self.fusion_function = FeatureFusion(args.decoder_embed_dim, args.encoder_embed_dim, all_args=args)
-        self.save_seed_file_torch = open(args.save_dir + "/seed_file_torch.txt", "w", encoding="utf-8")
-        self.save_seed_file_cuda = open(args.save_dir + "/seed_file_cuda.txt", "w", encoding="utf-8")
         ########
 
     def set_num_updates(self, num_updates):
@@ -2092,12 +2090,6 @@ class S2TTransformerEncoder_clean_drop(FairseqEncoder):
         pnet_drop_value = my_kwargs["pnet_drop_value"]
         pnet_drop_mode = my_kwargs["pnet_drop_mode"]
         rand_number = torch.clamp(torch.rand(1) * 1.1, min=0, max=1)
-        
-        torch_seed = torch.initial_seed()
-        cuda_seed = torch.cuda.initial_seed()
-        self.save_seed_file_torch.write(str(torch_seed) + "\n")
-        self.save_seed_file_cuda.write(str(cuda_seed) + "\n")
-        
         use_unit_attn = 0
         use_fbank_attn = 0
         use_add_fbank_unit_attn = 0

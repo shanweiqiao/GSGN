@@ -447,14 +447,6 @@ class Trainer(object):
                     self.get_criterion().load_state_dict(
                         state["criterion"], strict=True
                     )
-            # try:
-            #     self.model.load_state_dict(
-            #         state["model"], strict=False, model_cfg=self.cfg.model
-            #     )
-            #     if utils.has_parameters(self.get_criterion()):
-            #         self.get_criterion().load_state_dict(
-            #             state["criterion"], strict=False
-            #         )
             except Exception:
                 raise Exception(
                     "Cannot load model parameters from checkpoint {}; "

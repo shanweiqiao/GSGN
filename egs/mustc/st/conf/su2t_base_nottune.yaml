@@ -10,7 +10,7 @@ adam_betas: (0.9,0.98)
 
 criterion: label_smoothed_cross_entropy_with_multi_ctc
 label_smoothing: 0.1
-ctc_weight_fbank: 0 #0.3
+ctc_weight_fbank: 0.3
 ctc_weight_unit: 0.3
 
 encoder-normalize-before: True
@@ -48,20 +48,12 @@ cnn-module-kernel: 31
 encoder-attention-type: rel_pos
 encoder-activation-fn: swish
 
-unit-nums: 2000 #500
+unit-nums: 500
 
-use-audio-encoder-fbank-feature: False #True
+use-audio-encoder-fbank-feature: True
 use-audio-encoder-unit-feature: True
 
-load-pretrained-unit-encoder-embeding-from: /data/s50042884/my_code/TAB/data/mustc.en-de/st_hubert_feature_defaultkm_and_embeding/train.500to768torch_tensor
-# load-pretrained-audio-encoder-fbank-from: /home/s50042884/my_code/TAB/checkpoints/mustc_en_de_asr.pt
-# load-pretrained-text-encoder-from: /home/s50042884/my_code/TAB/checkpoints/mustc_en_de_mt.pt
-# load-pretrained-decoder-from: /home/s50042884/my_code/TAB/checkpoints/mustc_en_de_mt.pt
-
-# load-pretrained-audio-encoder-fbank-from: /home/s50042884/my_code/TAB/checkpoints/mustc_en_fr_asr.pt
-# load-pretrained-text-encoder-from: /home/s50042884/my_code/TAB/checkpoints/mustc_en_fr_mt.pt
-# load-pretrained-decoder-from: /home/s50042884/my_code/TAB/checkpoints/mustc_en_fr_mt.pt
-
-# load-pretrained-audio-encoder-fbank-from: /home/s50042884/my_code/TAB/checkpoints/mustc_en_es_asr.pt
-# load-pretrained-text-encoder-from: /home/s50042884/my_code/TAB/checkpoints/mustc_en_es_mt.pt
-# load-pretrained-decoder-from: /home/s50042884/my_code/TAB/checkpoints/mustc_en_es_mt.pt
+load-pretrained-unit-encoder-embeding-from: /home/ma-user/work/s50042884/TAB/data/mustc.en-de/st_hubert_feature_defaultkm_and_embeding/train.500to768torch_tensor
+# load-pretrained-audio-encoder-fbank-from: /home/ma-user/work/s50042884/TAB/checkpoints/mustc_en_de_asr.pt
+# load-pretrained-text-encoder-from: /home/ma-user/work/s50042884/TAB/checkpoints/mustc_en_de_mt.pt
+# load-pretrained-decoder-from: /home/ma-user/work/s50042884/TAB/checkpoints/mustc_en_de_mt.pt

@@ -225,13 +225,6 @@ class SpeechWithUnitToTextDataset(FairseqDataset):
                 left_pad=False,
                 move_eos_to_beginning=False
             )
-            # print(f"samples is : {len(samples)}")
-            # print(samples)
-            # print(f"frames is : {frames}")
-            # print(f"units is : {units}")
-            # print(f"frames is : {frames.size()}")
-            # print(f"units is : {units.size()}")
-            # exit(0)
             n_units = torch.tensor([s[1].size(0) for _, s, _, _ in samples], dtype=torch.int)
             # sort samples by descending number of frames
             n_frames, order = n_frames.sort(descending=True)
@@ -468,38 +461,26 @@ class SpeechWithUnitToTextDatasetCreator(object):
             #     samples.append([dict(e) for e in reader])
             #     assert len(samples) > 0
             ### hyc
-            def add_unit_to_samples(unit_path):
-                if not op.isfile(unit_path):
-                    raise FileNotFoundError(f"Dataset(unit) not found: {unit_path}")
-                with open(tsv_path) as tsv_file:
-                    with open(unit_path) as unit_file:
-                        reader = csv.DictReader(
-                            tsv_file,
-                            delimiter="\t",
-                            quotechar=None,
-                            doublequote=False,
-                            lineterminator="\n",
-                            quoting=csv.QUOTE_NONE,
-                        )
-                        split_samples = []
-                        for e, u in zip(reader, unit_file):
-                            sample = dict(e)
-                            sample[cls.KEY_UNIT] = u.strip()
-                            split_samples.append(sample)
-                        samples.append(split_samples)
-                        assert len(samples) > 0
-                      
-                      
             unit_path = op.join(root, f"{split}.km")
-            add_unit_to_samples(unit_path)
-            # unit_path = op.join(root, f"{split}.km")
-            # add_unit_to_samples(unit_path)
-            # unit_path = op.join(root, f"{split}.km")
-            # add_unit_to_samples(unit_path)
-            # unit_path = op.join(root, f"{split}.km")
-            # add_unit_to_samples(unit_path)
-            # unit_path = op.join(root, f"{split}.km")
-            # add_unit_to_samples(unit_path)
+            if not op.isfile(unit_path):
+                raise FileNotFoundError(f"Dataset(unit) not found: {unit_path}")
+            with open(tsv_path) as tsv_file:
+                with open(unit_path) as unit_file:
+                    reader = csv.DictReader(
+                        tsv_file,
+                        delimiter="\t",
+                        quotechar=None,
+                        doublequote=False,
+                        lineterminator="\n",
+                        quoting=csv.QUOTE_NONE,
+                    )
+                    split_samples = []
+                    for e, u in zip(reader, unit_file):
+                        sample = dict(e)
+                        sample[cls.KEY_UNIT] = u.strip()
+                        split_samples.append(sample)
+                    samples.append(split_samples)
+                    assert len(samples) > 0
             ###
             
 
@@ -517,8 +498,7 @@ class SpeechWithUnitToTextDatasetCreator(object):
             )
             for name, s in zip(_splits, samples)
         ]
-        # print(f"samples is : {samples}")
-        # exit(0)
+
         if is_train_split and len(_splits) > 1 and data_cfg.sampling_alpha != 1.0:
             # temperature-based sampling
             size_ratios = cls._get_size_ratios(

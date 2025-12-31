@@ -763,12 +763,9 @@ def my_load_embeding_component(
     if not PathManager.exists(checkpoint):
         raise IOError("Model file not found: {}".format(checkpoint))
     unit_embeding_state = torch.load(checkpoint, map_location=torch.device("cpu"))
-    # unit_embeding_state_padding = unit_embeding_state[:4, :]
-    unit_embeding_state_padding = torch.rand_like(unit_embeding_state)[:4, :]
+    unit_embeding_state_padding = unit_embeding_state[:4, :]
     unit_embeding_state = torch.cat((unit_embeding_state_padding, unit_embeding_state), dim=0)
-    # component.unit_embed.weight.copy_(unit_embeding_state)
-    old_state = component.unit_embed.weight
-    component.unit_embed.weight = torch.nn.Parameter(unit_embeding_state.clone().detach().to(old_state.device, old_state.dtype), requires_grad=old_state.requires_grad)
+    component.unit_embed.weight.copy_(unit_embeding_state)
     
     # component_type = "encoder"
     # component_state_dict = OrderedDict()

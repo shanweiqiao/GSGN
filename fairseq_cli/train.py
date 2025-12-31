@@ -102,23 +102,6 @@ def main(cfg: FairseqConfig) -> None:
     else:
         model = task.build_model(cfg.model)
 
-    #########
-    # not_init_name = ["embed_ln", "norm", "bias"]
-    # for name, param in model.named_parameters():
-    #     # # print(f"name is : {name}")
-    #     # # print(f"param is : {param}")
-    #     # if "decoder.layers.5.fc2.weight" in name:
-    #     #     print(f"param is : {param}")
-    #     not_init_flag = False
-    #     for item in not_init_name:
-    #         if item in name:
-    #             not_init_flag = True
-    #     if not not_init_flag:
-    #         param = torch.nn.init.orthogonal_(param.data)
-    #     # if "decoder.layers.5.fc2.weight" in name:
-    #     #     print(f"param is : {param}")
-    #########
-
     criterion = task.build_criterion(cfg.criterion)
 
     logger.info(model)

@@ -272,27 +272,21 @@ class SequenceGenerator(nn.Module):
         for item in encoder_outs:
             real_encoder_outs.append(item[0])
             my_outputs.append(item[1])
-        # output_list = ["fusion_func_weight", "fusion_func_weight1", "fusion_func_weight2", "fbank_input", "unit_input"]
-        # output_mean_list = ["audio_out_fbank", "audio_out_unit", "final_gate_for_fbank", "final_gate_for_unit"]
-        
-        # for item in my_outputs:
-        #     output_str_line = ""
-        #     for output_key in item.keys():
-        #         if output_key not in output_list:
-        #             if output_key in output_mean_list:
-        #                 output_tensor = torch.mean(item[output_key]).item()
-        #                 output_str_line = output_str_line + output_key + json.dumps(output_tensor)
-        #             else:
-        #                 if item[output_key] is None:
-        #                     output_str_line = output_str_line + output_key + ": None, "
-        #                 else:
-        #                     output_str_line = output_str_line + output_key + json.dumps(item[output_key])
-        #         else:    
-        #             if isinstance(item[output_key], torch.Tensor):
-        #                 output_str_line = output_str_line + output_key + json.dumps(item[output_key].tolist())
-        #             else:
-        #                 output_str_line = output_str_line + output_key + json.dumps(item[output_key])
-        #     my_output_weight_file.write(output_str_line + "\n")
+        output_list = ["fusion_func_weight", "fusion_func_weight1", "fusion_func_weight2", "fbank_input", "unit_input"]
+        for item in my_outputs:
+            output_str_line = ""
+            for output_key in item.keys():
+                if output_key not in output_list:
+                    if item[output_key] is None:
+                        output_str_line = output_str_line + output_key + ": None, "
+                    else:
+                        output_str_line = output_str_line + output_key + json.dumps(item[output_key])
+                else:    
+                    if isinstance(item[output_key], torch.Tensor):
+                        output_str_line = output_str_line + output_key + json.dumps(item[output_key].tolist())
+                    else:
+                        output_str_line = output_str_line + output_key + json.dumps(item[output_key])
+            my_output_weight_file.write(output_str_line + "\n")
         encoder_outs = real_encoder_outs
 
         # if my_args is not None:

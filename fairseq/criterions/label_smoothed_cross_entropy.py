@@ -33,21 +33,6 @@ class LabelSmoothedCrossEntropyCriterionConfig(FairseqDataclass):
         default=False,
         metadata={"help": "If True, use mi value as the target loss for gating function to constrain the unit gating function"},
     )
-    gating_grad_loss: str = field(
-        default="None",
-        metadata={"help": "how to init weight of gating function for fbank and unit feature"},
-    )
-    # parser.add_argument(
-    #     "--gating-grad-loss",
-    #     default="None",
-    #     choices=[
-    #         "fbank_direction",
-    #         "unit_direction",
-    #         "None"
-    #     ],
-    #     type=str,
-    #     help="how to init weight of gating function for fbank and unit feature",
-    # )
     #######
     
     sentence_avg: bool = II("optimization.sentence_avg")

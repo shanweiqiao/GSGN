@@ -14,10 +14,6 @@ from fairseq.logging.meters import safe_round
 
 from .label_smoothed_cross_entropy import LabelSmoothedCrossEntropyCriterion
 
-#######
-import json
-import random
-#######
 
 @register_criterion("label_smoothed_cross_entropy_with_multi_ctc")
 class LabelSmoothedCrossEntropyCriterionWithMultiCTC(
@@ -31,8 +27,6 @@ class LabelSmoothedCrossEntropyCriterionWithMultiCTC(
                  use_mi_value=False,
                  encoder_arch=None,
                  after_ctc_loss=None,
-                 gating_grad_loss=None,
-                 save_dir=None,
                  ):
         super().__init__(task, sentence_avg, label_smoothing)
 
@@ -45,15 +39,9 @@ class LabelSmoothedCrossEntropyCriterionWithMultiCTC(
         self.ctc_loss = torch.nn.CTCLoss(blank=self.blank_idx, reduction="sum", zero_infinity=True)
 
         #######
-        self.use_mi_value = use_mi_value
+        self.use_mi_value = False
         self.encoder_arch = encoder_arch
         self.after_ctc_loss = after_ctc_loss
-        self.gating_grad_loss = gating_grad_loss
-        self.now_epoch = 1
-        
-        self.distributed_rank = random.randint(1,1000)
-        self.fbank_w_output_file = open(save_dir + "/fbank_weight_during_training.txt." + str(self.distributed_rank), "w", encoding="utf-8")
-        self.unit_w_output_file = open(save_dir + "/unit_weight_during_training.txt." + str(self.distributed_rank), "w", encoding="utf-8")
         #######
         
     @staticmethod
@@ -77,7 +65,7 @@ class LabelSmoothedCrossEntropyCriterionWithMultiCTC(
             )
         return loss, lprobs
 
-    def forward(self, model, sample, mi_dict, my_training_kwargs=None, reduce=True):
+    def forward(self, model, sample, mi_dict=None, my_training_kwargs=None, reduce=True):
         """Compute the loss for the given sample.
 
         Returns a tuple with three elements:
@@ -90,8 +78,6 @@ class LabelSmoothedCrossEntropyCriterionWithMultiCTC(
         ######
         encoder_out, fusion_param = model.encoder(
             src_tokens=src_tokens, src_lengths=src_lengths, unit=unit, unit_lengths=unit_lengths, my_training_kwargs=my_training_kwargs)
-        
-        mse_loss_value = torch.zeros(1)
         if self.use_mi_value:
             mse_loss = torch.nn.MSELoss()
             mi_tensor = torch.zeros((unit.size(0)), dtype=torch.double, device=unit.device)
@@ -105,250 +91,7 @@ class LabelSmoothedCrossEntropyCriterionWithMultiCTC(
 
             beta_tensor = torch.ones((unit.size(0))).to(unit) * fusion_param["fusion_func_weight2"]
 
-            mse_loss_value = mse_loss(beta_tensor, mi_tensor)
-
-        final_gate_for_fbank = None
-        final_gate_for_unit = None
-
-        # if self.gating_grad_loss == 'fbank_direction':
-        #     final_gate_for_unit = fusion_param["final_gate_for_unit"].to(torch.double)
-            
-        #     fbank_unit_cos = torch.nn.functional.cosine_similarity(src_tokens.view(-1).to(torch.double), unit.view(-1).to(torch.double), 0)
-            
-        #     if fbank_unit_cos < 0:
-        #         mse_loss = torch.nn.MSELoss()
-        #         fbank_unit_sin = - torch.sqrt(1 - torch.pow(fbank_unit_cos, 2))
-        #         mse_loss_value = mse_loss(final_gate_for_unit, fbank_unit_sin)
-        if my_training_kwargs is not None:
-            self.now_epoch = my_training_kwargs["now_epoch"]
-            
-        if self.gating_grad_loss == 'fbank_direction':
-            final_gate_for_unit = fusion_param["final_gate_for_unit"]
-            audio_out_fbank = fusion_param["audio_out_fbank"]
-            audio_out_unit = fusion_param["audio_out_unit"]
-            
-            fbank_unit_cos = torch.nn.functional.cosine_similarity(audio_out_fbank.view(-1).to(torch.double), audio_out_unit.view(-1).to(torch.double), 0)
-            
-            mse_loss = torch.nn.MSELoss()
-            if fbank_unit_cos.item() < 0:
-                # fbank_unit_sin = - torch.sqrt(1 - torch.pow(fbank_unit_cos, 2))
-                # fbank_unit_sin = torch.full_like(final_gate_for_unit, fbank_unit_sin.item(), requires_grad=False)
-                # mse_loss_value = mse_loss(final_gate_for_unit, fbank_unit_sin)
-                
-                fbank_unit_target = audio_out_unit - fbank_unit_cos.to(audio_out_fbank.dtype) * audio_out_fbank
-                mse_loss_value = mse_loss(final_gate_for_unit, fbank_unit_target)
-            else:
-                one_target = torch.full_like(final_gate_for_unit, 1, requires_grad=False)
-                mse_loss_value = mse_loss(final_gate_for_unit, one_target)
-
-        if self.gating_grad_loss == 'fbank_direction_new_fix_target_fix_with_orth':
-            final_gate_for_fbank = fusion_param["final_gate_for_fbank"]
-            audio_out_fbank = fusion_param["audio_out_fbank"]
-            audio_out_unit = fusion_param["audio_out_unit"]
-
-            # fbank_unit_cos = torch.nn.functional.cosine_similarity(audio_out_fbank.view(-1).to(torch.double), audio_out_unit.view(-1).to(torch.double), 0)
-            fbank_unit_cos = torch.nn.functional.cosine_similarity(audio_out_fbank.to(torch.double), audio_out_unit.to(torch.double), dim=-1)
-            fbank_unit_cos = fbank_unit_cos.unsqueeze(-1).repeat(1, 1, audio_out_fbank.size(-1))
-            fbank_norm = torch.norm(audio_out_fbank, dim=-1).unsqueeze(-1).repeat(1, 1, audio_out_fbank.size(-1))
-            unit_norm = torch.norm(audio_out_unit, dim=-1).unsqueeze(-1).repeat(1, 1, audio_out_fbank.size(-1))
-            
-            mse_loss = torch.nn.MSELoss()
-            one_target = torch.full_like(final_gate_for_fbank, 1, requires_grad=False)
-            pos_fbank_unit_cos_mask = fbank_unit_cos >= 0
-            neg_fbank_unit_cos_mask = ~pos_fbank_unit_cos_mask
-
-            fbank_fbank_target_pos = one_target
-            fbank_fbank_target_neg = one_target - fbank_unit_cos.to(audio_out_fbank.dtype) * unit_norm / fbank_norm
-
-            mse_loss_value_pos = mse_loss(final_gate_for_fbank[pos_fbank_unit_cos_mask], fbank_fbank_target_pos[pos_fbank_unit_cos_mask])
-            mse_loss_value_neg = mse_loss(final_gate_for_fbank[neg_fbank_unit_cos_mask], fbank_fbank_target_neg[neg_fbank_unit_cos_mask])
-            mse_loss_value = mse_loss_value_pos + mse_loss_value_neg
-            
-            final_gate_for_fbank_view = final_gate_for_fbank.view(-1, final_gate_for_fbank.size(-1))
-            unit_gate_imit = torch.full_like(final_gate_for_fbank_view, 1, requires_grad=False)
-            dot_products = torch.sum(final_gate_for_fbank_view * unit_gate_imit.clone().detach(), dim=1)
-            dot_products_target = torch.full_like(dot_products, 0, requires_grad=False)
-            
-            l1_loss = torch.nn.SmoothL1Loss()
-            l1_loss_value_gate = l1_loss(dot_products, dot_products_target)
-            # print(f"mse_loss_value is : {mse_loss_value}")
-            mse_loss_value.add_(l1_loss_value_gate / final_gate_for_fbank.size(-1))
-            # mse_loss_value.add_(l1_loss_value_gate)
-            # print(f"mse_loss_value after is : {mse_loss_value}")
-
-        if self.gating_grad_loss == 'fbank_direction_new_fix_target_fix_with_tensororth':
-            final_gate_for_fbank = fusion_param["final_gate_for_fbank"]
-            audio_out_fbank = fusion_param["audio_out_fbank"]
-            audio_out_unit = fusion_param["audio_out_unit"]
-
-            # fbank_unit_cos = torch.nn.functional.cosine_similarity(audio_out_fbank.view(-1).to(torch.double), audio_out_unit.view(-1).to(torch.double), 0)
-            fbank_unit_cos = torch.nn.functional.cosine_similarity(audio_out_fbank.to(torch.double), audio_out_unit.to(torch.double), dim=-1)
-            fbank_unit_cos = fbank_unit_cos.unsqueeze(-1).repeat(1, 1, audio_out_fbank.size(-1))
-            fbank_norm = torch.norm(audio_out_fbank, dim=-1).unsqueeze(-1).repeat(1, 1, audio_out_fbank.size(-1))
-            unit_norm = torch.norm(audio_out_unit, dim=-1).unsqueeze(-1).repeat(1, 1, audio_out_fbank.size(-1))
-            
-            mse_loss = torch.nn.MSELoss()
-            one_target = torch.full_like(final_gate_for_fbank, 1, requires_grad=False)
-            pos_fbank_unit_cos_mask = fbank_unit_cos >= 0
-            neg_fbank_unit_cos_mask = ~pos_fbank_unit_cos_mask
-
-            fbank_fbank_target_pos = one_target
-            fbank_fbank_target_neg = one_target - fbank_unit_cos.to(audio_out_fbank.dtype) * unit_norm / fbank_norm
-
-            mse_loss_value_pos = mse_loss(final_gate_for_fbank[pos_fbank_unit_cos_mask], fbank_fbank_target_pos[pos_fbank_unit_cos_mask])
-            mse_loss_value_neg = mse_loss(final_gate_for_fbank[neg_fbank_unit_cos_mask], fbank_fbank_target_neg[neg_fbank_unit_cos_mask])
-            mse_loss_value = mse_loss_value_pos + mse_loss_value_neg
-            
-            final_gate_for_fbank_view = final_gate_for_fbank.view(-1, final_gate_for_fbank.size(-1))
-            unit_gate_imit = torch.full_like(final_gate_for_fbank_view, 1, requires_grad=False)
-            unit_gate_imit = unit_gate_imit.clone().detach()
-            orth_value = torch.matmul(final_gate_for_fbank_view, unit_gate_imit.t())
-            orth_value_reverse = torch.matmul(final_gate_for_fbank_view.t(), unit_gate_imit)
-            orth_value_target = torch.eye(orth_value.size(0), orth_value.size(1)).to(orth_value.dtype).to(orth_value.device)
-            orth_value_reverse_target = torch.eye(orth_value_reverse.size(0), orth_value_reverse.size(1)).to(orth_value_reverse.dtype).to(orth_value_reverse.device)
-
-            l1_loss = torch.nn.SmoothL1Loss()
-            l1_loss_value_gate = l1_loss(orth_value.view(-1), orth_value_target.view(-1))
-            l1_loss_value_gate_reverse = l1_loss(orth_value_reverse.view(-1), orth_value_reverse_target.view(-1))
-            final_orth_loss = l1_loss_value_gate + l1_loss_value_gate_reverse
-            # print(f"mse_loss_value is : {mse_loss_value}")
-            mse_loss_value.add_(final_orth_loss / final_gate_for_fbank.size(-1))
-            # mse_loss_value.add_(l1_loss_value_gate)
-            # print(f"mse_loss_value after is : {mse_loss_value}")
-
-        if self.gating_grad_loss == 'fbank_direction_new_fix':
-            final_gate_for_fbank = fusion_param["final_gate_for_fbank"]
-            audio_out_fbank = fusion_param["audio_out_fbank"]
-            audio_out_unit = fusion_param["audio_out_unit"]
-
-            fbank_unit_cos = torch.nn.functional.cosine_similarity(audio_out_fbank.view(-1).to(torch.double), audio_out_unit.view(-1).to(torch.double), 0)
-            fbank_norm = torch.norm(audio_out_fbank)
-            unit_norm = torch.norm(audio_out_unit)
-            
-            mse_loss = torch.nn.MSELoss()
-            if fbank_unit_cos.item() < 0:
-                fbank_fbank_target_num = 1 - fbank_unit_cos.to(audio_out_fbank.dtype) * unit_norm / fbank_norm
-                fbank_fbank_target = torch.full_like(final_gate_for_fbank, fbank_fbank_target_num.item(), requires_grad=False)
-                mse_loss_value = mse_loss(final_gate_for_fbank, fbank_fbank_target)
-            else:
-                one_target = torch.full_like(final_gate_for_fbank, 1, requires_grad=False)
-                mse_loss_value = mse_loss(final_gate_for_fbank, one_target)
-                
-        if self.gating_grad_loss == 'fbank_direction_new_fix_target_fix':
-            final_gate_for_fbank = fusion_param["final_gate_for_fbank"]
-            audio_out_fbank = fusion_param["audio_out_fbank"]
-            audio_out_unit = fusion_param["audio_out_unit"]
-
-            # fbank_unit_cos = torch.nn.functional.cosine_similarity(audio_out_fbank.view(-1).to(torch.double), audio_out_unit.view(-1).to(torch.double), 0)
-            fbank_unit_cos = torch.nn.functional.cosine_similarity(audio_out_fbank.to(torch.double), audio_out_unit.to(torch.double), dim=-1)
-            fbank_unit_cos = fbank_unit_cos.unsqueeze(-1).repeat(1, 1, audio_out_fbank.size(-1))
-            fbank_norm = torch.norm(audio_out_fbank, dim=-1).unsqueeze(-1).repeat(1, 1, audio_out_fbank.size(-1))
-            unit_norm = torch.norm(audio_out_unit, dim=-1).unsqueeze(-1).repeat(1, 1, audio_out_fbank.size(-1))
-            
-            mse_loss = torch.nn.MSELoss()
-            one_target = torch.full_like(final_gate_for_fbank, 1, requires_grad=False)
-            pos_fbank_unit_cos_mask = fbank_unit_cos >= 0
-            neg_fbank_unit_cos_mask = ~pos_fbank_unit_cos_mask
-
-            fbank_fbank_target_pos = one_target
-            fbank_fbank_target_neg = one_target - fbank_unit_cos.to(audio_out_fbank.dtype) * unit_norm / fbank_norm
-
-            mse_loss_value_pos = mse_loss(final_gate_for_fbank[pos_fbank_unit_cos_mask], fbank_fbank_target_pos[pos_fbank_unit_cos_mask])
-            mse_loss_value_neg = mse_loss(final_gate_for_fbank[neg_fbank_unit_cos_mask], fbank_fbank_target_neg[neg_fbank_unit_cos_mask])
-            mse_loss_value = mse_loss_value_pos + mse_loss_value_neg
-
-        if self.gating_grad_loss == 'fbank_direction_new_fix_orth':
-            final_gate_for_fbank = fusion_param["final_gate_for_fbank"]
-            audio_out_fbank = fusion_param["audio_out_fbank"]
-            audio_out_unit = fusion_param["audio_out_unit"]
-            
-            fbank_unit_cos = torch.nn.functional.cosine_similarity(audio_out_fbank.view(-1).to(torch.double), audio_out_unit.view(-1).to(torch.double), 0)
-            fbank_norm = torch.norm(audio_out_fbank)
-            unit_norm = torch.norm(audio_out_unit)
-            
-            mse_loss = torch.nn.MSELoss()
-            if fbank_unit_cos.item() < 0:
-                fbank_fbank_target_num = 1 - fbank_unit_cos.to(audio_out_fbank.dtype) * unit_norm / fbank_norm
-                fbank_fbank_target_num = fbank_fbank_target_num.item()
-            else:
-                fbank_fbank_target_num = 1
-            fbank_fbank_target = torch.full_like(final_gate_for_fbank, fbank_fbank_target_num, requires_grad=False)
-            mse_loss_value = mse_loss(final_gate_for_fbank, fbank_fbank_target)
-
-            unit_gate_imit = torch.full_like(final_gate_for_fbank.view(-1, final_gate_for_fbank.size(-1)), 1, requires_grad=False)
-            orth_condition = torch.mm(final_gate_for_fbank.view(-1, final_gate_for_fbank.size(-1)), unit_gate_imit.t())  # g1^T * g2
-            orth_condition = torch.mean(orth_condition, dim=-1)
-            orth_target = torch.full_like(orth_condition, 0, requires_grad=False)
-            
-            l1_loss = torch.nn.SmoothL1Loss()
-            l1_loss_value_gate = l1_loss(orth_condition, orth_target)
-            mse_loss_value.add_(l1_loss_value_gate * abs(mse_loss_value).item() / abs(l1_loss_value_gate).item())
-
-        if self.gating_grad_loss == 'unit_linear_to_fbank_direction_fix':
-            self.drop_epoch1 = 25
-            final_gate_for_fbank = fusion_param["final_gate_for_fbank"]
-            final_gate_for_unit = fusion_param["final_gate_for_unit"]
-            audio_out_fbank = fusion_param["audio_out_fbank"]
-            audio_out_unit = fusion_param["audio_out_unit"]
-            
-            fbank_unit_cos = torch.nn.functional.cosine_similarity(audio_out_fbank.to(torch.double), audio_out_unit.to(torch.double), dim=-1)
-            fbank_unit_cos = fbank_unit_cos.unsqueeze(-1).repeat(1, 1, audio_out_fbank.size(-1))
-            fbank_norm = torch.norm(audio_out_fbank, dim=-1).unsqueeze(-1).repeat(1, 1, audio_out_fbank.size(-1))
-            unit_norm = torch.norm(audio_out_unit, dim=-1).unsqueeze(-1).repeat(1, 1, audio_out_fbank.size(-1))
-            
-            k_main_fbank = - fbank_unit_cos.to(audio_out_fbank.dtype) * unit_norm / (fbank_norm * self.drop_epoch1)
-            b_main_fbank = torch.full_like(fbank_unit_cos, 1, requires_grad=False)
-            k_main_unit = fbank_unit_cos.to(audio_out_fbank.dtype) * fbank_norm / unit_norm
-            b_main_unit = 1 - fbank_unit_cos.to(audio_out_fbank.dtype) * fbank_norm / unit_norm
-            
-            mse_loss = torch.nn.MSELoss()
-            one_target = torch.full_like(final_gate_for_fbank, 1, requires_grad=False)
-            pos_fbank_unit_cos_mask = fbank_unit_cos >= 0
-            neg_fbank_unit_cos_mask = ~pos_fbank_unit_cos_mask
-
-            target_pos = one_target
-            fbank_target_neg = self.now_epoch * k_main_fbank + b_main_fbank
-            unit_target_neg = self.now_epoch * k_main_unit + b_main_unit
-
-            mse_loss_value_pos_fbank = mse_loss(final_gate_for_fbank[pos_fbank_unit_cos_mask], target_pos[pos_fbank_unit_cos_mask])
-            mse_loss_value_pos_unit = mse_loss(final_gate_for_unit[pos_fbank_unit_cos_mask], target_pos[pos_fbank_unit_cos_mask])
-            mse_loss_value_neg_fbank = mse_loss(final_gate_for_fbank[neg_fbank_unit_cos_mask], fbank_target_neg[neg_fbank_unit_cos_mask])
-            mse_loss_value_neg_unit = mse_loss(final_gate_for_unit[neg_fbank_unit_cos_mask], unit_target_neg[neg_fbank_unit_cos_mask])
-            
-            mse_loss_value = mse_loss_value_pos_fbank + mse_loss_value_neg_fbank + mse_loss_value_pos_unit + mse_loss_value_neg_unit
-
-        if final_gate_for_fbank is not None:
-            # self.fbank_w_output_file.write(str(torch.mean(final_gate_for_fbank).item()) + "\n")
-            final_gate_for_fbank_mean = torch.mean(final_gate_for_fbank, dim=-1)
-            self.fbank_w_output_file.write(json.dumps(final_gate_for_fbank_mean.tolist()) + "\n")
-            self.fbank_w_output_file.flush()
-        if final_gate_for_unit is not None:
-            # self.unit_w_output_file.write(str(torch.mean(final_gate_for_unit).item()) + "\n")
-            final_gate_for_unit_mean = torch.mean(final_gate_for_unit, dim=-1)
-            self.unit_w_output_file.write(json.dumps(final_gate_for_unit_mean.tolist()) + "\n")
-            self.unit_w_output_file.flush()
-
-        if "mycp_return" in fusion_param.keys():
-            mycp_return = fusion_param["mycp_return"]
-        else:
-            mycp_return = None
-        ce_loss_value = torch.zeros(1)
-        if mycp_return is not None:
-            
-            softmax_output = mycp_return["softmax_output"]
-            rand_target = mycp_return["rand_target"]
-            
-            if rand_target is not None:
-            
-                ce_loss = torch.nn.CrossEntropyLoss()
-                ce_loss_value = ce_loss(softmax_output.view(-1, softmax_output.size(-1)), rand_target.view(-1).long())
-            else:
-                
-                mse_loss = torch.nn.MSELoss()
-                _, max_indices = torch.max(softmax_output, dim=-1)
-                # mse_loss_value = torch.mean(max_indices.sum() - torch.tensor(max_indices.numel() / 2)) ** 2
-                mse_loss_value = mse_loss(max_indices.sum(), torch.tensor(max_indices.numel() / 2).to(max_indices.device)) * 0.2
-
+            mse_loss = mse_loss(beta_tensor, mi_tensor)
 
         # fusion_func_weight = fusion_param["fusion_func_weight"]
         # # attn_weight = fusion_param["attn_weight"]
@@ -374,7 +117,7 @@ class LabelSmoothedCrossEntropyCriterionWithMultiCTC(
         logging_output = {
             "trans_loss": utils.item(loss.data) if reduce else loss.data,
             "nll_loss": utils.item(nll_loss.data) if reduce else nll_loss.data,
-            "mse_loss_value": mse_loss_value,
+            "mse_loss": mse_loss if self.use_mi_value else 0,
             "ntokens": n_tokens,
             "nsentences": n_sentences,
             "sample_size": sample_size,
@@ -412,6 +155,7 @@ class LabelSmoothedCrossEntropyCriterionWithMultiCTC(
         else:
             ctc_logit_final = None
             
+
         ctc_loss_fbank, ctc_loss_unit = 0, 0
         # if self.ctc_weight_fbank > 0:
         #     non_padding_mask = ~encoder_out["encoder_padding_mask"][0]
@@ -456,11 +200,8 @@ class LabelSmoothedCrossEntropyCriterionWithMultiCTC(
         else:
                 loss = loss + self.ctc_weight_fbank * ctc_loss_fbank + self.ctc_weight_unit * ctc_loss_unit
             
-        mse_loss_value = mse_loss_value.to(loss.dtype)
-        loss += mse_loss_value.item()
-        ce_loss_value = ce_loss_value.to(loss.dtype)
-        loss += ce_loss_value.item()
-        
+        if self.use_mi_value:
+            loss += mse_loss
         # if self.encoder_arch == "middel_fusion_clean" or "middel_fusion_clean_drop":
         #     self.ctc_weight_unit = temp_value
 

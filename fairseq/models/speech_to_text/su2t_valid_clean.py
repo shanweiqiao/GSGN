@@ -146,9 +146,6 @@ class SU2TModel_Valid_Clean(S2TTransformerModel_Valid_Clean):
                 "same_emb_mul",
                 "two_weighted",
                 "linear_sum_gating",
-                "double_linear_gating_grad",
-                "double_linear_gating_grad_fix",
-                "double_attn_gating",
                 "linear_glu_gating",
                 "linear_glu_gating_fbank",
                 "linear_glu_gating_unit",
@@ -217,23 +214,6 @@ class SU2TModel_Valid_Clean(S2TTransformerModel_Valid_Clean):
                 "drop_unit_with_epoch",
                 "drop_unit_fbank",
                 "drop_unit_with_epoch_eachp",
-                "drop_fix_p",
-                "drop_unit_linear_fix",
-                "drop_unit_linear_fix_value",
-                "tensor_drop_fix",
-                "drop_unit_with_epoch_eachp_fix",
-                "drop_unit_with_epoch_eachp_fix_cp",
-                "branch_fusion_cat_linear_drop",
-                "branch_fusion_cat_linear_drop_with_cp",
-                "branch_fusion_drop_with_cp",
-                "branch_fusion_drop_with_cp_fix",
-                "branch_fusion_drop_with_cp_fix_fix",
-                "branch_fusion_with_cp_fix_randdrop",
-                "branch_fusion_with_cp_fix",
-                "branch_fusion_with_cp_fix_randdrop_target",
-                "randdrop_target_finetune",
-                "all_cp_fusion_with_linear",
-                "all_cp_fusion_with_linear_attn",
                 "unit_fbank_tune",
                 "None",
             ],
@@ -300,11 +280,6 @@ class SU2TModel_Valid_Clean(S2TTransformerModel_Valid_Clean):
             "--pre-down-sample-fusion",
             action="store_true",
             help="If True, fusion two feature before fbank second down sampling",
-        )
-        parser.add_argument(
-            "--pre-down-sample-once",
-            action="store_true",
-            help="If True, when pre-down-sample-fusion open not do second down sampling",
         )
         parser.add_argument(
             "--use-feature-layernorm",
@@ -380,11 +355,6 @@ class SU2TModel_Valid_Clean(S2TTransformerModel_Valid_Clean):
             default=0,
             type=float,
             help="probability for unit branch when use drop training in stage 3",
-        )
-        parser.add_argument(
-            "--rand-tensor-replace-unit",
-            action="store_true",
-            help="use rand tensor replace unit tensor.",
         )
         #########
 
@@ -1308,7 +1278,7 @@ class SU2TEncoder(FairseqEncoder):
     def forward(self, src_tokens, src_lengths, unit, unit_lengths, my_training_kwargs, **kwargs):
         # audio_encoder_fbank_out = self.audio_encoder_fbank(src_tokens, src_lengths, **kwargs)
         # audio_encoder_unit_out = self.audio_encoder_unit(unit, unit_lengths, **kwargs)
-        
+
         my_kwargs = {}
         my_kwargs["pre_embeding"] = 0
         my_kwargs["incorporate_by_attn"] = self.incorporate_by_attn
@@ -1548,7 +1518,6 @@ def base_architecture(args):
     args.encoder_arch = getattr(args, "encoder_arch", "base")
     args.encoder_arch = getattr(args, "encoder_arch", "base")
     args.pre_down_sample_fusion = getattr(args, "pre_down_sample_fusion", False)
-    args.pre_down_sample_once = getattr(args, "pre_down_sample_once", False)    
     args.gate_init_func = getattr(args, "gate_init_func", "None")
     args.begin_fusion_epoch = getattr(args, "begin_fusion_epoch", 0)
     args.pre_n_layer_before_ctc = getattr(args, "pre_n_layer_before_ctc", 0)
@@ -1560,6 +1529,3 @@ def base_architecture(args):
     args.drop_epoch2 = getattr(args, "drop-epoch2", 0)
     args.drop_fbank_p3 = getattr(args, "drop-fbank-p3", 0)
     args.drop_unit_p3 = getattr(args, "drop-unit-p3", 0)
-    args.rand_tensor_replace_unit = getattr(args, "rand-tensor-replace-unit", False)
-    
-    

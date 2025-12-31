@@ -727,8 +727,6 @@ class S2TTransformerEncoder_Valid_Clean(FairseqEncoder):
         self.after_ctc_loss = args.after_ctc_loss
         if self.use_audio_encoder_fbank_feature and self.use_audio_encoder_unit_feature:
             self.fusion_function = FeatureFusion_Valid_Clean(args.decoder_embed_dim, args.encoder_embed_dim, all_args=args)
-            
-        self.pre_down_sample_once = args.pre_down_sample_once
         ########
 
     def set_num_updates(self, num_updates):
@@ -829,11 +827,6 @@ class S2TTransformerEncoder_Valid_Clean(FairseqEncoder):
         midlayer_ctc_logit = None
         fusion_param = None
 
-        # if True:
-        #     unit_max = torch.max(unit).item()
-        #     unit_min = torch.min(unit).item()
-        #     unit = (unit_max - unit_min) * torch.rand_like(unit) + unit_min
-
         layer_idx = -1
         mixup = None
 
@@ -900,14 +893,9 @@ class S2TTransformerEncoder_Valid_Clean(FairseqEncoder):
         self.show_debug(x, "x after position embedding")
 
         if self.fusion_after_n_layer_fbank == now_layer_id and not self.pre_down_sample_fusion and self.use_audio_encoder_fbank_feature and self.use_audio_encoder_unit_feature:
-            x_ori = x.clone().detach()
             x, encoder_padding_mask, fusion_param = self.fusion_function(
             x, unit,
             encoder_padding_mask, unit_padding_mask, **kwargs)
-            
-            # x = x # fusion
-            # x = x_ori # fbank
-            # x = unit # fusion
         ########
 
         if self.encoder_embed_linear:
@@ -1779,27 +1767,6 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
         if self.use_audio_encoder_fbank_feature and self.use_audio_encoder_unit_feature:
             self.fusion_function = FeatureFusion_Valid_Clean(args.decoder_embed_dim, args.encoder_embed_dim, all_args=args)
         self.begin_fusion_epoch = args.begin_fusion_epoch
-        
-        self.rand_tensor_replace_unit = args.rand_tensor_replace_unit
-        
-        self.branch_cat = nn.Linear(args.encoder_embed_dim * 3, args.encoder_embed_dim)
-        self.cp_flag = nn.Linear(args.encoder_embed_dim * 2, 2)
-        self.cp_flag_3 = nn.Linear(args.encoder_embed_dim * 2, 3)
-        self.encoder_embed_dim = args.encoder_embed_dim
-        
-        # self.cp_flag_back = nn.Linear(args.encoder_embed_dim * 2, args.encoder_embed_dim)
-        # self.cp_flag_act = nn.ReLU()
-        # self.cp_fusion_out = nn.Linear(args.encoder_embed_dim * 2, args.encoder_embed_dim)
-        # self.forward_attn = nn.MultiheadAttention(embed_dim=args.encoder_embed_dim, num_heads=args.encoder_attention_heads)
-        # self.backward_attn = nn.MultiheadAttention(embed_dim=args.encoder_embed_dim, num_heads=args.encoder_attention_heads)
-        
-        not_write = True
-        if not_write:
-            self.output_rand_branch_file = None
-        else:
-            self.output_rand_branch_file = open(args.save_dir + "/rand_branch_file.txt", "a", encoding="utf-8")
-        self.first_stage_2 = True
-        self.first_stage_3 = True
         ########
 
     def set_num_updates(self, num_updates):
@@ -1896,12 +1863,6 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
         my_kwargs = kwargs["my_kwargs"]
         inter_ctc_layer = my_kwargs["inter_ctc_layer"]
 
-        # # if self.rand_tensor_replace_unit:
-        # if True:
-        #     unit_max = torch.max(unit).item()
-        #     unit_min = torch.min(unit).item()
-        #     unit = (unit_max - unit_min) * torch.rand_like(unit) + unit_min
-
         # args for drop branch
         my_training_kwargs = my_kwargs["my_training_kwargs"]
         begin_fusion_epoch = my_kwargs["begin_fusion_epoch"]
@@ -1912,10 +1873,8 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
                 do_fusion_flag = True
         if not self.training:
             do_fusion_flag = True
-        rand_number = torch.clamp(torch.rand(1) * 1.1, min=0, max=1)
-        rand_tensor = torch.clamp(torch.rand_like(unit) * 1.1, min=0, max=1)
-        rand_tensor = rand_tensor.mean(dim=-1)
-        # rand_number = random.random()
+        # rand_number = torch.clamp(torch.rand(1) * 1.1, min=0, max=1)
+        rand_number = random.random()
 
         # variable for drop branch
         now_layer_id = 0
@@ -1924,7 +1883,6 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
         fusion_param = None
         drop_args = {}
         drop_args["rand_number"] = rand_number
-        drop_args["rand_tensor"] = rand_tensor
         if my_training_kwargs is not None:
             drop_args["now_epoch"] = now_epoch
 
@@ -1965,7 +1923,7 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
                 x_fusion, fusion_padding_mask, fusion_param = self.fusion_function(
                 x, unit,
                 encoder_padding_mask, unit_padding_mask, **kwargs)
-                x, mycp_return = self.drop_branch_base_prob(x, x_fusion, unit, encoder_padding_mask, fusion_padding_mask, unit_padding_mask, drop_args, my_kwargs)
+                x = self.drop_branch_base_prob(x, x_fusion, unit, drop_args, my_kwargs)
             x, input_lengths = self.sec_subsample(x, input_lengths)
         self.show_debug(x, "x after subsampling")
 
@@ -1995,11 +1953,10 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
         self.show_debug(x, "x after position embedding")
 
         if self.fusion_after_n_layer_fbank == now_layer_id and not self.pre_down_sample_fusion and self.use_audio_encoder_fbank_feature and self.use_audio_encoder_unit_feature and do_fusion_flag:
-            x_fusion, fusion_padding_mask, fusion_param = self.fusion_function(
+            x_fusion, encoder_padding_mask, fusion_param = self.fusion_function(
             x, unit,
             encoder_padding_mask, unit_padding_mask, **kwargs)
-            x, mycp_return = self.drop_branch_base_prob(x, x_fusion, unit, encoder_padding_mask, fusion_padding_mask, unit_padding_mask, drop_args, my_kwargs)
-            encoder_padding_mask = fusion_padding_mask
+            x = self.drop_branch_base_prob(x, x_fusion, unit, drop_args, my_kwargs)
         ########
 
         if self.encoder_embed_linear:
@@ -2065,11 +2022,11 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
                 fbank_midlayer_ctc_logit = self.ctc(x.clone(), encoder_padding_mask, "Source Layer %d" % layer_idx)
 
             if self.fusion_after_n_layer_fbank == now_layer_id and self.use_audio_encoder_fbank_feature and self.use_audio_encoder_unit_feature and do_fusion_flag:
-                x_fusion, fusion_padding_mask, fusion_param = self.fusion_function(
+                x_fusion, encoder_padding_mask, fusion_param = self.fusion_function(
                 x, unit,
                 encoder_padding_mask, unit_padding_mask, **kwargs)
-                x, mycp_return = self.drop_branch_base_prob(x, x_fusion, unit, encoder_padding_mask, fusion_padding_mask, unit_padding_mask, drop_args, my_kwargs)
-                encoder_padding_mask = fusion_padding_mask
+                x = self.drop_branch_base_prob(x, x_fusion, unit, drop_args, my_kwargs)
+
             if self.use_ctc and inter_ctc_layer == now_layer_id:
                 midlayer_ctc_logit = self.ctc(x.clone(), encoder_padding_mask, "Source Layer %d" % layer_idx)
 
@@ -2136,8 +2093,6 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
             elif self.after_ctc_loss == "only_mid":
                 final_ctc_logit = midlayer_ctc_logit
 
-        fusion_param["mycp_return"] = mycp_return
-
         return {
             "encoder_out": [x],  # T x B x C
             "ctc_logit": [] if final_ctc_logit is None else [fbank_midlayer_ctc_logit, ctc_logit_unit, midlayer_ctc_logit, ctc_logit, final_ctc_logit],  # T x B x C
@@ -2152,7 +2107,7 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
             "fusion_param": [fusion_param],
         }
 
-    def drop_branch_base_prob(self, x, x_fusion, unit, encoder_padding_mask, fusion_padding_mask, unit_padding_mask, drop_args, my_kwargs):
+    def drop_branch_base_prob(self, x, x_fusion, unit, drop_args, my_kwargs):
         
         pnet_drop_mode = my_kwargs["pnet_drop_mode"]
         pnet_drop_value = my_kwargs["pnet_drop_value"]
@@ -2167,7 +2122,6 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
         begin_fusion_epoch = my_kwargs["begin_fusion_epoch"]
         
         rand_number = drop_args["rand_number"]
-        rand_tensor = drop_args["rand_tensor"]
         my_training_kwargs = my_kwargs["my_training_kwargs"]
         if my_training_kwargs is not None:
             now_epoch = drop_args["now_epoch"]
@@ -2175,8 +2129,6 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
         use_unit_attn = 0
         use_fbank_attn = 0
         use_add_fbank_unit_attn = 0
-        
-        mycp_return = None
         
         if pnet_drop_mode == "newcode_drop_paper" and self.training:
             if rand_number < pnet_drop_value / 2:
@@ -2210,11 +2162,11 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
         elif pnet_drop_mode == "drop_unit_with_epoch_eachp" and self.training:
             drop_fbank_p1=1.5
             drop_unit_p1=0.0
-            drop_epoch1=15
-            drop_fbank_p2=0.7
-            drop_unit_p2=0.0
-            drop_epoch2=30
-            drop_fbank_p3=0.7
+            drop_epoch1=20
+            drop_fbank_p2=0.0
+            drop_unit_p2=1.5
+            drop_epoch2=25
+            drop_fbank_p3=0.4
             drop_unit_p3=0.0
             if now_epoch <= drop_epoch1:
                 if rand_number < drop_fbank_p1:
@@ -2239,150 +2191,36 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
                     use_add_fbank_unit_attn = 1
             x = x * use_fbank_attn + unit * use_unit_attn + x_fusion * use_add_fbank_unit_attn / 2
         elif pnet_drop_mode == "drop_unit_with_epoch_eachp_fix" and self.training:
-            drop_fbank_p1=0.3
+            drop_fbank_p1=1.5
             drop_unit_p1=0.0
-            drop_epoch1=8
-            drop_fbank_p2=0.6
-            drop_unit_p2=0.2
-            drop_epoch2=22
-            drop_fbank_p3=0.3
-            drop_unit_p3=0.0
-            if now_epoch <= drop_epoch1:
-                if rand_number < drop_fbank_p1:
-                    use_fbank_attn = 1
-                if drop_fbank_p1 <= rand_number < drop_fbank_p1 + drop_unit_p1:
-                    use_unit_attn = 1
-                if drop_fbank_p1 + drop_unit_p1 <= rand_number:
-                    use_add_fbank_unit_attn = 1
-            elif drop_epoch1 < now_epoch <= drop_epoch2:
-                if rand_number < drop_fbank_p2:
-                    use_fbank_attn = 1
-                if drop_fbank_p2 <= rand_number < drop_fbank_p2 + drop_unit_p2:
-                    use_unit_attn = 1
-                if drop_fbank_p2 + drop_unit_p2 <= rand_number:
-                    use_add_fbank_unit_attn = 1
-            elif drop_epoch2 < now_epoch:
-                if rand_number < drop_fbank_p3:
-                    use_fbank_attn = 1
-                if drop_fbank_p3 <= rand_number < drop_fbank_p3 + drop_unit_p3:
-                    use_unit_attn = 1
-                if drop_fbank_p3 + drop_unit_p3 <= rand_number:
-                    use_add_fbank_unit_attn = 1
-            x = x * use_fbank_attn + unit * use_unit_attn + x_fusion * use_add_fbank_unit_attn
-            
-            if self.output_rand_branch_file is not None:
-                
-                self.output_rand_branch_file.write(str(use_fbank_attn) + "_" + str(use_unit_attn) + "_" + str(use_add_fbank_unit_attn) + "\n")
-
-                if drop_epoch1 < now_epoch <= drop_epoch2:
-                    if self.first_stage_2:
-                        self.output_rand_branch_file.write("\n\n########\nnow first in stage 2########\n\n\n")
-                        self.first_stage_2 = False
-                if drop_epoch2 < now_epoch:
-                    if self.first_stage_3:
-                        self.output_rand_branch_file.write("\n\n########\nnow first in stage 3########\n\n\n")
-                        self.first_stage_3 = False
-            
-        elif pnet_drop_mode == "drop_unit_with_epoch_eachp_fix_cp" and self.training:
-            drop_fbank_p1=0.3
-            drop_unit_p1=0.0
-            drop_epoch1=8
-            drop_fbank_p2=0.6
-            drop_unit_p2=0.2
-            drop_epoch2=22
-            drop_fbank_p3=0.3
-            drop_unit_p3=0.0
-
-            if now_epoch <= drop_epoch1:
-                if rand_number < drop_fbank_p1:
-                    use_fbank_attn = 1
-                if drop_fbank_p1 <= rand_number < drop_fbank_p1 + drop_unit_p1:
-                    use_unit_attn = 1
-                if drop_fbank_p1 + drop_unit_p1 <= rand_number:
-                    use_add_fbank_unit_attn = 1
-            elif drop_epoch1 < now_epoch <= drop_epoch2:
-                if rand_number < drop_fbank_p2:
-                    use_fbank_attn = 1
-                if drop_fbank_p2 <= rand_number < drop_fbank_p2 + drop_unit_p2:
-                    use_unit_attn = 1
-                if drop_fbank_p2 + drop_unit_p2 <= rand_number:
-                    use_add_fbank_unit_attn = 1
-            elif drop_epoch2 < now_epoch:
-                if rand_number < drop_fbank_p3:
-                    use_fbank_attn = 1
-                if drop_fbank_p3 <= rand_number < drop_fbank_p3 + drop_unit_p3:
-                    use_unit_attn = 1
-                if drop_fbank_p3 + drop_unit_p3 <= rand_number:
-                    use_add_fbank_unit_attn = 1
-            x = x * use_fbank_attn + unit * use_unit_attn + x_fusion * use_add_fbank_unit_attn / 2
-        elif pnet_drop_mode == "drop_unit_linear_fix" and self.training:
-            drop_epoch1=10
+            drop_epoch1=15
+            drop_fbank_p2=1.5
+            drop_unit_p2=0.0
             drop_epoch2=25
-
-            epoch_len = drop_epoch2 - drop_epoch1
-            if now_epoch < drop_epoch1:
-                unit_prob = 1 - now_epoch / drop_epoch1
-                fusion_prob = 0
-                fbank_prob = 1 - unit_prob
-            elif drop_epoch1 <= now_epoch < drop_epoch2:
-                fusion_prob = now_epoch / epoch_len - drop_epoch1 / epoch_len
-                unit_prob = 0
-                fbank_prob = 1 - fusion_prob
-            elif drop_epoch2 <= now_epoch:
-                fusion_prob = 1
-                unit_prob = 0
-                fbank_prob = 0
-
-            if rand_number < fbank_prob:
-                use_fbank_attn = 1
-            if fbank_prob <= rand_number < fbank_prob + unit_prob:
-                use_unit_attn = 1
-            if fbank_prob + unit_prob <= rand_number:
-                use_add_fbank_unit_attn = 1
-
+            drop_fbank_p3=0.2
+            drop_unit_p3=0.0
+            if now_epoch <= drop_epoch1:
+                if rand_number < drop_fbank_p1:
+                    use_fbank_attn = 1
+                if drop_fbank_p1 <= rand_number < drop_fbank_p1 + drop_unit_p1:
+                    use_unit_attn = 1
+                if drop_fbank_p1 + drop_unit_p1 <= rand_number:
+                    use_add_fbank_unit_attn = 1
+            elif drop_epoch1 < now_epoch <= drop_epoch2:
+                if rand_number < drop_fbank_p2:
+                    use_fbank_attn = 1
+                if drop_fbank_p2 <= rand_number < drop_fbank_p2 + drop_unit_p2:
+                    use_unit_attn = 1
+                if drop_fbank_p2 + drop_unit_p2 <= rand_number:
+                    use_add_fbank_unit_attn = 1
+            elif drop_epoch2 < now_epoch:
+                if rand_number < drop_fbank_p3:
+                    use_fbank_attn = 1
+                if drop_fbank_p3 <= rand_number < drop_fbank_p3 + drop_unit_p3:
+                    use_unit_attn = 1
+                if drop_fbank_p3 + drop_unit_p3 <= rand_number:
+                    use_add_fbank_unit_attn = 1
             x = x * use_fbank_attn + unit * use_unit_attn + x_fusion * use_add_fbank_unit_attn / 2
-            
-        elif pnet_drop_mode == "drop_unit_linear_fix_value" and self.training:
-            drop_epoch1=25
-            drop_fbank_p1=0.2
-            drop_unit_p1=0.2
-
-            epoch_len = drop_epoch2 - drop_epoch1
-            if now_epoch < drop_epoch1:
-                fbank_prob = drop_fbank_p1 * now_epoch / drop_epoch1
-                unit_prob = drop_unit_p1 - drop_unit_p1 * now_epoch / drop_epoch1
-                fusion_prob = 1 - unit_prob - fbank_prob
-            elif drop_epoch1 <= now_epoch:
-                fbank_prob = drop_fbank_p1
-                unit_prob = 0
-                fusion_prob = 1 - unit_prob - fbank_prob
-
-            if rand_number < fbank_prob:
-                use_fbank_attn = 1
-            if fbank_prob <= rand_number < fbank_prob + unit_prob:
-                use_unit_attn = 1
-            if fbank_prob + unit_prob <= rand_number:
-                use_add_fbank_unit_attn = 1
-
-            x = x * use_fbank_attn + unit * use_unit_attn + x_fusion * use_add_fbank_unit_attn
-        elif pnet_drop_mode == "tensor_drop_fix" and self.training:
-            drop_fbank_p1=0.2
-            drop_unit_p1=0.2
-
-            fbank_p1 = drop_fbank_p1
-            unit_p1 = drop_fbank_p1 + drop_unit_p1
-            
-            fbank_mask = rand_tensor <= fbank_p1
-            fbank_mask = fbank_mask.unsqueeze(-1).repeat(1, 1, x.size(-1))
-            unit_mask = (fbank_p1 < rand_tensor) | (rand_tensor <= unit_p1)
-            unit_mask = unit_mask.unsqueeze(-1).repeat(1, 1, x.size(-1))
-            fusion_mask = ~fbank_mask | ~unit_mask
-            
-            x = x * fbank_mask + unit * unit_mask + x_fusion * fusion_mask
-            # x[fbank_mask] = x[fbank_mask]
-            # x[unit_mask] = unit[unit_mask]
-            # x[fusion_mask] = x_fusion[fusion_mask]
-            
         elif pnet_drop_mode == "drop_unit_fbank" and self.training:
             # if now_epoch <= begin_fusion_epoch:
             #     if rand_number < pnet_drop_value:
@@ -2421,324 +2259,10 @@ class S2TTransformerEncoder_Valid_Clean_Drop_Stage(FairseqEncoder):
                 use_fbank_attn = 1
                 use_add_fbank_unit_attn = 0
             x = x * use_fbank_attn + unit * use_unit_attn + x_fusion * use_add_fbank_unit_attn / 2
-        elif pnet_drop_mode == "drop_fix_p" and self.training:
-            drop_fbank_p1=0.2
-            drop_unit_p1=0.2
-            if rand_number < drop_fbank_p1:
-                use_fbank_attn = 1
-            if drop_fbank_p1 <= rand_number < drop_fbank_p1 + drop_unit_p1:
-                use_unit_attn = 1
-            if drop_fbank_p1 + drop_unit_p1 <= rand_number:
-                use_add_fbank_unit_attn = 1
-            x = x * use_fbank_attn + unit * use_unit_attn + x_fusion * use_add_fbank_unit_attn / 2
-        
-        elif pnet_drop_mode == "branch_fusion_cat_linear_drop" and self.training:
-            drop_fbank_p1=0.0
-            drop_unit_p1=0.0
-            drop_epoch1=10
-            drop_fbank_p2=0.6
-            drop_unit_p2=0.2
-            drop_epoch2=25
-            drop_fbank_p3=0.5
-            drop_unit_p3=0.1
-            
-            all_feature_tensor = torch.cat((x, unit, x_fusion), dim=-1)
-            mask_tensor = torch.full_like(all_feature_tensor, 0, requires_grad=False)
-            
-            if now_epoch <= drop_epoch1:
-                if rand_number < drop_fbank_p1:
-                    mask_tensor[:,:,:self.encoder_embed_dim] = 1
-                if drop_fbank_p1 <= rand_number < drop_fbank_p1 + drop_unit_p1:
-                    mask_tensor[:,:,self.encoder_embed_dim:self.encoder_embed_dim*2] = 1
-                if drop_fbank_p1 + drop_unit_p1 <= rand_number:
-                    mask_tensor[:,:,self.encoder_embed_dim*2:] = 1
-            elif drop_epoch1 < now_epoch <= drop_epoch2:
-                if rand_number < drop_fbank_p2:
-                    mask_tensor[:,:,:self.encoder_embed_dim] = 1
-                if drop_fbank_p2 <= rand_number < drop_fbank_p2 + drop_unit_p2:
-                    mask_tensor[:,:,self.encoder_embed_dim:self.encoder_embed_dim*2] = 1
-                if drop_fbank_p2 + drop_unit_p2 <= rand_number:
-                    mask_tensor[:,:,self.encoder_embed_dim*2:] = 1
-            elif drop_epoch2 < now_epoch:
-                if rand_number < drop_fbank_p3:
-                    mask_tensor[:,:,:self.encoder_embed_dim] = 1
-                if drop_fbank_p3 <= rand_number < drop_fbank_p3 + drop_unit_p3:
-                    mask_tensor[:,:,self.encoder_embed_dim:self.encoder_embed_dim*2] = 1
-                if drop_fbank_p3 + drop_unit_p3 <= rand_number:
-                    mask_tensor[:,:,self.encoder_embed_dim*2:] = 1
-            
-            x = self.branch_cat(all_feature_tensor * mask_tensor)
-
-        elif pnet_drop_mode == "branch_fusion_cat_linear_drop_with_cp" and self.training:
-            drop_fbank_p1=0.6
-            drop_unit_p1=0.2
-            threshold = 0.5
-            
-            all_feature_tensor = torch.cat((x, unit, x_fusion), dim=-1)
-            mask_tensor = torch.full_like(all_feature_tensor, 0, requires_grad=False)
-            input_feature_tensor = torch.cat((x, unit), dim=-1)
-            cp_flag = self.cp_flag(input_feature_tensor)
-            
-            if rand_number < drop_fbank_p1:
-                mask_tensor[:,:,:self.encoder_embed_dim] = 1
-            if drop_fbank_p1 <= rand_number < drop_fbank_p1 + drop_unit_p1:
-                mask_tensor[:,:,self.encoder_embed_dim:self.encoder_embed_dim*2] = 1
-            if drop_fbank_p1 + drop_unit_p1 <= rand_number:
-                mask_tensor[:,:,self.encoder_embed_dim*2:] = 1
-            
-            if threshold > cp_flag:
-                mask_tensor[:,:,self.encoder_embed_dim*2:] = 0
-            x = self.branch_cat(all_feature_tensor * mask_tensor)
-            
-        elif pnet_drop_mode == "branch_fusion_drop_with_cp" and self.training:
-            drop_fbank_p1=0.6
-            drop_unit_p1=0.2
-            
-            input_feature_tensor = torch.cat((x, unit), dim=-1)
-            cp_flag = self.cp_flag(input_feature_tensor)
-            softmax_output = F.softmax(cp_flag, dim=0)
-            max_indices = torch.argmax(softmax_output, dim=-1)
-            mask = max_indices.bool().unsqueeze(-1).expand_as(x)
-            
-            if rand_number < drop_fbank_p1:
-                use_fbank_attn = 1
-            if drop_fbank_p1 <= rand_number < drop_fbank_p1 + drop_unit_p1:
-                use_unit_attn = 1
-            if drop_fbank_p1 + drop_unit_p1 <= rand_number:
-                use_add_fbank_unit_attn = 1
-            drop_fusion_x = x 
-        
-            x = torch.where(mask, x_fusion, drop_fusion_x)
-            
-        elif pnet_drop_mode == "branch_fusion_drop_with_cp_fix":
-            drop_fbank_p1=0.4
-            drop_unit_p1=0.1
-            
-            input_feature_tensor = torch.cat((x, unit), dim=-1)
-            cp_flag = self.cp_flag(input_feature_tensor)
-            softmax_output = F.softmax(cp_flag, dim=0)
-            max_indices = torch.argmax(softmax_output, dim=-1)
-            mask = max_indices.bool().unsqueeze(-1).expand_as(x)
-            
-            if rand_number < drop_fbank_p1:
-                use_fbank_attn = 1
-            if drop_fbank_p1 <= rand_number < drop_fbank_p1 + drop_unit_p1:
-                use_unit_attn = 1
-            if drop_fbank_p1 + drop_unit_p1 <= rand_number:
-                use_add_fbank_unit_attn = 1
-            drop_fusion_x = x 
-        
-            x = torch.where(mask, x_fusion, drop_fusion_x)
-
-        elif pnet_drop_mode == "branch_fusion_drop_with_cp_fix_fix":
-            drop_fbank_p1=0.4
-            drop_unit_p1=0.1
-            
-            input_feature_tensor = torch.cat((x, unit), dim=-1)
-            cp_flag = self.cp_flag(input_feature_tensor)
-            softmax_output = F.softmax(cp_flag, dim=-1)
-            max_indices = torch.argmax(softmax_output, dim=-1)
-            mask = max_indices.bool().unsqueeze(-1).expand_as(x)
-            
-            if rand_number < drop_fbank_p1:
-                use_fbank_attn = 1
-            if drop_fbank_p1 <= rand_number < drop_fbank_p1 + drop_unit_p1:
-                use_unit_attn = 1
-            if drop_fbank_p1 + drop_unit_p1 <= rand_number:
-                use_add_fbank_unit_attn = 1
-            drop_fusion_x = x 
-        
-            x = torch.where(mask, x_fusion, drop_fusion_x)
-            
-        elif pnet_drop_mode == "branch_fusion_with_cp_fix_randdrop":
-            drop_fbank_p1=0.7
-            drop_unit_p1=0.1
-            
-            input_feature_tensor = torch.cat((x, unit), dim=-1)
-            cp_flag_3 = self.cp_flag_3(input_feature_tensor)
-            softmax_output = F.softmax(cp_flag_3, dim=-1)
-            max_value, max_indices = torch.max(softmax_output, dim=-1)
-            max_value = max_value.unsqueeze(-1).expand_as(x)
-            mask = max_indices.unsqueeze(-1).expand_as(x)
-            
-            if rand_number < drop_fbank_p1:
-                use_fbank_attn = 1
-            if drop_fbank_p1 <= rand_number < drop_fbank_p1 + drop_unit_p1:
-                use_unit_attn = 1
-            if drop_fbank_p1 + drop_unit_p1 <= rand_number:
-                use_add_fbank_unit_attn = 1
-                
-            drop_x = x * use_fbank_attn + unit * use_unit_attn + x_fusion * use_add_fbank_unit_attn
-            fusion_cp_x = torch.where(mask == 0, x, torch.where(mask == 1, unit, x_fusion))
-            
-            max_mask = max_value > 0.7
-            x = torch.where(max_mask, fusion_cp_x, drop_x)
-            
-        elif pnet_drop_mode == "branch_fusion_with_cp_fix":
-            drop_fbank_p1=0.4
-            drop_unit_p1=0.1
-            
-            input_feature_tensor = torch.cat((x, unit), dim=-1)
-            cp_flag_3 = self.cp_flag_3(input_feature_tensor)
-            softmax_output = F.softmax(cp_flag_3, dim=-1)
-            max_value, max_indices = torch.max(softmax_output, dim=-1)
-            max_value = max_value.unsqueeze(-1).expand_as(x)
-            mask = max_indices.unsqueeze(-1).expand_as(x)
-            
-            x = torch.where(mask == 0, x, torch.where(mask == 1, unit, x_fusion))
-            
-        elif pnet_drop_mode == "branch_fusion_with_cp_fix_randdrop_target":
-            if self.training:
-                drop_fbank_p1=0.8
-                drop_unit_p1=0.0
-                drop_epoch1=8
-                drop_fbank_p2=0.5
-                drop_unit_p2=0.2
-                drop_epoch2=22
-                drop_fbank_p3=0.3
-                drop_unit_p3=0.0
-                if now_epoch <= drop_epoch1:
-                    if rand_number < drop_fbank_p1:
-                        use_fbank_attn = 1
-                        rand_target = torch.full_like(x, 0)
-                    if drop_fbank_p1 <= rand_number < drop_fbank_p1 + drop_unit_p1:
-                        use_unit_attn = 1
-                        rand_target = torch.full_like(x, 1)
-                    if drop_fbank_p1 + drop_unit_p1 <= rand_number:
-                        use_add_fbank_unit_attn = 1
-                        rand_target = torch.full_like(x, 2)
-                elif drop_epoch1 < now_epoch <= drop_epoch2:
-                    if rand_number < drop_fbank_p2:
-                        use_fbank_attn = 1
-                        rand_target = torch.full_like(x, 0)
-                    if drop_fbank_p2 <= rand_number < drop_fbank_p2 + drop_unit_p2:
-                        use_unit_attn = 1
-                        rand_target = torch.full_like(x, 1)
-                    if drop_fbank_p2 + drop_unit_p2 <= rand_number:
-                        use_add_fbank_unit_attn = 1
-                        rand_target = torch.full_like(x, 2)
-                elif drop_epoch2 < now_epoch:
-                    if rand_number < drop_fbank_p3:
-                        use_fbank_attn = 1
-                        rand_target = torch.full_like(x, 0)
-                    if drop_fbank_p3 <= rand_number < drop_fbank_p3 + drop_unit_p3:
-                        use_unit_attn = 1
-                        rand_target = torch.full_like(x, 1)
-                    if drop_fbank_p3 + drop_unit_p3 <= rand_number:
-                        use_add_fbank_unit_attn = 1
-                        rand_target = torch.full_like(x, 2)
-                x = x * use_fbank_attn + unit * use_unit_attn + x_fusion * use_add_fbank_unit_attn / 2
-                
-                input_feature_tensor = torch.cat((x, unit), dim=-1)
-                cp_flag_3 = self.cp_flag_3(input_feature_tensor.detach())
-                softmax_output = F.softmax(cp_flag_3, dim=-1)
-                
-                rand_target = rand_target[:,:,0]
-
-                mycp_return = {}
-                mycp_return["softmax_output"] = softmax_output
-                mycp_return["rand_target"] = rand_target
-                
-                if self.output_rand_branch_file is not None:
-                    
-                    self.output_rand_branch_file.write(str(use_fbank_attn) + "_" + str(use_unit_attn) + "_" + str(use_add_fbank_unit_attn) + "\n")
-
-                    if drop_epoch1 < now_epoch <= drop_epoch2:
-                        if self.first_stage_2:
-                            self.output_rand_branch_file.write("\n\n########\nnow first in stage 2########\n\n\n")
-                            self.first_stage_2 = False
-                    if drop_epoch2 < now_epoch:
-                        if self.first_stage_3:
-                            self.output_rand_branch_file.write("\n\n########\nnow first in stage 3########\n\n\n")
-                            self.first_stage_3 = False
-
-            else:
-                
-                input_feature_tensor = torch.cat((x, unit), dim=-1)
-                cp_flag_3 = self.cp_flag_3(input_feature_tensor)
-                softmax_output = F.softmax(cp_flag_3, dim=-1)
-                _, max_indices = torch.max(softmax_output, dim=-1)
-                mask = max_indices.unsqueeze(-1).expand_as(x)
-                # print(f"mask is : {mask}")
-                # mask.fill_(0)
-                # mask.fill_(1)
-                # mask.fill_(2)
-                x = torch.where(mask == 0, x, torch.where(mask == 1, unit, x_fusion))
-                
-        elif pnet_drop_mode == "all_cp_fusion_with_linear": 
-            
-            input_feature_tensor = torch.cat((x, unit), dim=-1)
-            cp_flag = self.cp_flag(input_feature_tensor)
-            # cp_flag = self.cp_flag(input_feature_tensor.detach())
-            softmax_output = F.softmax(cp_flag, dim=-1)
-            _, max_indices = torch.max(softmax_output, dim=-1)
-            mask = max_indices.unsqueeze(-1).expand_as(x)
-            
-            # mask.fill_(0)
-            mask.fill_(1)
-            
-            forward_ori_input = torch.where(mask == 0, x, unit)
-            output_feature_tensor = torch.cat((forward_ori_input, x_fusion), dim=-1)
-            # output_feature_tensor = torch.cat((forward_ori_input.detach(), x_fusion), dim=-1)
-            x = self.cp_fusion_out(output_feature_tensor)
-            
-            mycp_return = {}
-            mycp_return["softmax_output"] = softmax_output
-            mycp_return["rand_target"] = None
-            
-        elif pnet_drop_mode == "all_cp_fusion_with_linear_attn":
-
-            input_feature_tensor = torch.cat((x, unit), dim=-1)
-            cp_flag = self.cp_flag(input_feature_tensor)
-            # cp_flag = self.cp_flag(input_feature_tensor.detach())
-            softmax_output = F.softmax(cp_flag, dim=-1)
-            _, max_indices = torch.max(softmax_output, dim=-1)
-            mask = max_indices.unsqueeze(-1).expand_as(x)
-            
-            # mask.fill_(0)
-            # mask.fill_(1)
-            
-            forward_ori_input = torch.where(mask == 0, x, unit)
-            output_feature_tensor = torch.cat((forward_ori_input, x_fusion), dim=-1)
-            output_feature_tensor = self.cp_flag_act(output_feature_tensor)
-            output_feature_tensor = self.cp_flag_back(output_feature_tensor)
-            # output_feature_tensor = torch.cat((forward_ori_input.detach(), x_fusion), dim=-1)
-            
-            verify_mask = encoder_padding_mask & unit_padding_mask
-            # exit_True = torch.any(verify_mask)
-
-            x_forward, forward_weight = self.forward_attn(
-                    query=output_feature_tensor, key=x_fusion, value=x_fusion, key_padding_mask=fusion_padding_mask
-                    )
-            x_backward, backward_weight = self.backward_attn(
-                query=x_fusion, key=output_feature_tensor, value=output_feature_tensor, key_padding_mask=verify_mask
-                )
-
-            dual_attention_tensor = torch.cat((x_forward, x_backward), dim=-1)
-            x = self.cp_fusion_out(dual_attention_tensor)
-            
-            mycp_return = {}
-            mycp_return["softmax_output"] = softmax_output
-            mycp_return["rand_target"] = None
-                
-        elif pnet_drop_mode == "randdrop_target_finetune":
-
-            input_feature_tensor = torch.cat((x, unit), dim=-1)
-            cp_flag_3 = self.cp_flag_3(input_feature_tensor.detach())
-            softmax_output = F.softmax(cp_flag_3, dim=-1)
-            _, max_indices = torch.max(softmax_output, dim=-1)
-            mask = max_indices.unsqueeze(-1).expand_as(x)
-            # mask.fill_(0)
-            # mask.fill_(1)
-            # mask.fill_(2)
-            x = torch.where(mask == 0, x, torch.where(mask == 1, unit, x_fusion))
-            
         else:
             x = x_fusion
-            # x = unit
-            # x = x
             
-        return x, mycp_return
+        return x
 
 
     def reorder_encoder_out(self, encoder_out, new_order):
@@ -2934,12 +2458,6 @@ class UnitEncoder_s2t_Valid_Clean(FairseqEncoder):
             x = self.unit_embed_project(x)
         ######
         
-        # if True:
-        #     unit_max = torch.max(unit).item()
-        #     unit_min = torch.min(unit).item()
-        #     unit = (unit_max - unit_min) * torch.rand_like(unit.to(torch.float16)) + unit_min
-        #     # unit = (unit_max - unit_min) * torch.rand_like(unit.to(torch.float32)) + unit_min
-
         # down-sampling
         if self.hubert_down_sampling and not self.pre_down_sample_fusion:
             x, input_lengths = self.subsample(x, input_lengths)
@@ -3105,25 +2623,6 @@ class FeatureFusion_Valid_Clean(nn.Module):
         if self.fusion_func == 'linear_sum_gating' or self.fusion_func == 'linear_sum_gating_renorm':
             self.fbank_gate_func = nn.Linear(d1, d1)
             self.hubert_gate_func = nn.Linear(d1, d1)
-            self.sigmoid_func = nn.Sigmoid() #nn.ReLU() #nn.Sigmoid()
-            self.bias_matrix = nn.Parameter(torch.zeros(d1), requires_grad=True)
-            # nn.init.normal_(self.weight_func.weight, mean=0, std=d1 ** -0.5)
-        if self.fusion_func == 'double_linear_gating_grad' or self.fusion_func == 'double_linear_gating_grad_fix':
-            self.fbank_gate_func_for_fbank = nn.Linear(d1, d1)
-            self.hubert_gate_func_for_fbank = nn.Linear(d1, d1)
-            self.sigmoid_func = nn.Sigmoid() #nn.ReLU() #nn.Sigmoid()
-            self.fbank_gate_func_for_unit = nn.Linear(d1, d1)
-            self.hubert_gate_func_for_unit = nn.Linear(d1, d1)
-            self.bias_matrix_for_fbank = nn.Parameter(torch.zeros(d1), requires_grad=True)
-            self.bias_matrix_for_unit = nn.Parameter(torch.zeros(d1), requires_grad=True)
-            # nn.init.normal_(self.weight_func.weight, mean=0, std=d1 ** -0.5)
-        if self.fusion_func == 'double_attn_gating':
-            self.fbank_gate_func = nn.Linear(d1, d1)
-            self.hubert_gate_func = nn.Linear(d1, d1)
-            self.layer_norm_for_fbank = LayerNorm(d1)
-            self.layer_norm_for_unit = LayerNorm(d1)
-            self.attention_for_fbank = nn.MultiheadAttention(embed_dim=d1, num_heads=num_heads)
-            self.attention_for_unit = nn.MultiheadAttention(embed_dim=d1, num_heads=num_heads)
             self.sigmoid_func = nn.Sigmoid() #nn.ReLU() #nn.Sigmoid()
             self.bias_matrix = nn.Parameter(torch.zeros(d1), requires_grad=True)
             # nn.init.normal_(self.weight_func.weight, mean=0, std=d1 ** -0.5)
@@ -3314,7 +2813,6 @@ class FeatureFusion_Valid_Clean(nn.Module):
                 
             elif self.fusion_func == 'linear_sum_gating' or self.fusion_func == 'linear_sum_gating_renorm':
                 if self.fusion_func == 'linear_sum_gating_renorm' and self.training and now_epoch % 5 == 0 and now_epoch <= 20:
-                    print("self.fusion_func == \'linear_sum_gating_renorm\'")
                     nn.init.xavier_normal_(self.fbank_gate_func.weight)
                     nn.init.xavier_normal_(self.hubert_gate_func.weight)                    
                     if self.fbank_gate_func.bias is not None:
@@ -3337,50 +2835,6 @@ class FeatureFusion_Valid_Clean(nn.Module):
                 # print(f"audio_out_fbank is : {audio_out_fbank.size()}")
                 # print(f"audio_out_unit is : {audio_out_unit.size()}")
                 # exit(0)
-            elif self.fusion_func == 'double_linear_gating_grad':
-                fbank_gate_for_fbank = self.fbank_gate_func_for_fbank(audio_out_fbank)
-                hubert_gate_for_fbank = self.hubert_gate_func_for_fbank(audio_out_unit)
-                final_gate_for_fbank = self.sigmoid_func(fbank_gate_for_fbank + hubert_gate_for_fbank + self.bias_matrix_for_fbank)
-                fbank_gate_for_unit = self.fbank_gate_func_for_unit(audio_out_fbank)
-                hubert_gate_for_unit = self.hubert_gate_func_for_unit(audio_out_unit)
-                final_gate_for_unit = self.sigmoid_func(fbank_gate_for_unit + hubert_gate_for_unit + self.bias_matrix_for_unit)
-                
-                # fusion_out = final_gate_for_fbank * audio_out_fbank + final_gate_for_unit * audio_out_unit
-                fusion_out = (final_gate_for_fbank + 0.5) * audio_out_fbank + audio_out_unit
-                # fusion_out = audio_out_fbank + final_gate_for_unit * audio_out_unit
-                
-                fusion_param["final_gate_for_fbank"] = final_gate_for_fbank
-                # fusion_param["final_gate_for_unit"] = final_gate_for_unit
-                fusion_param["audio_out_fbank"] = audio_out_fbank
-                fusion_param["audio_out_unit"] = audio_out_unit
-            elif self.fusion_func == 'double_linear_gating_grad_fix':
-                fbank_gate_for_fbank = self.fbank_gate_func_for_fbank(audio_out_fbank)
-                hubert_gate_for_fbank = self.hubert_gate_func_for_fbank(audio_out_unit)
-                final_gate_for_fbank = self.sigmoid_func(fbank_gate_for_fbank + hubert_gate_for_fbank + self.bias_matrix_for_fbank)
-                fbank_gate_for_unit = self.fbank_gate_func_for_unit(audio_out_fbank)
-                hubert_gate_for_unit = self.hubert_gate_func_for_unit(audio_out_unit)
-                final_gate_for_unit = self.sigmoid_func(fbank_gate_for_unit + hubert_gate_for_unit + self.bias_matrix_for_unit)
-                
-                fusion_out = final_gate_for_fbank * audio_out_fbank + final_gate_for_unit * audio_out_unit
-                
-                fusion_param["final_gate_for_fbank"] = final_gate_for_fbank
-                fusion_param["final_gate_for_unit"] = final_gate_for_unit
-                fusion_param["audio_out_fbank"] = audio_out_fbank
-                fusion_param["audio_out_unit"] = audio_out_unit
-            elif self.fusion_func == 'double_attn_gating':
-                fbank_gate = self.fbank_gate_func(audio_out_fbank)
-                hubert_gate = self.hubert_gate_func(audio_out_unit)
-                final_gate = self.sigmoid_func(fbank_gate + hubert_gate + self.bias_matrix)
-                
-                audio_out_unit_attn, _ = self.attention_for_unit(
-                    query=audio_out_fbank, key=audio_out_unit, value=audio_out_unit, key_padding_mask=encoder_padding_mask_unit
-                    )
-                audio_out_fbank_attn, _ = self.attention_for_fbank(
-                    query=audio_out_unit, key=audio_out_fbank, value=audio_out_fbank, key_padding_mask=encoder_padding_mask_fbank
-                    )
-                
-                fusion_out = final_gate * audio_out_fbank_attn + (1 - final_gate) * audio_out_unit_attn
-                fusion_param["fusion_func_weight"] = torch.mean(final_gate).item()
             elif self.fusion_func == 'linear_glu_gating':
                 fbank_gate = self.fbank_gate_func(audio_out_fbank)
                 hubert_gate = self.hubert_gate_func(audio_out_unit)

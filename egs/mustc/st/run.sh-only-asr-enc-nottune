@@ -1,6 +1,6 @@
 #! /bin/bash
 # echo "sleeping"
-# sleep 1h
+# sleep 5h
 # echo "doing"
 # Processing MuST-C Datasets
 
@@ -22,24 +22,22 @@ stop_stage=2
 
 ######## hardware ########
 # devices
-device=(0,1,2,3) #(4,5,6,7)
+device=(0,1,2,3)
 gpu_num=4
-update_freq=1 #5 #4 #2 #- #20 #16 #8 #10
-# device=(6,7)
-# gpu_num=2
-# update_freq=4 #5 #4 #2 #- #20 #16 #8 #10
+update_freq=2 #5 #4 #2 #- #20 #16 #8 #10
 
-root_dir=/data/s50042884/my_code/TAB
-code_dir=${root_dir}/Fairseq-S2T
-root_data_dir=/data/s50042884/my_code/TAB
+root_dir=/home/ma-user/work/s50042884/TAB
+code_dir=${root_dir}/Fairseq-S2T-cp
+root_data_dir=/home/ma-user/work/s50042884/TAB
+
 pwd_dir=$PWD
 
-encoder_arch="middel_fusion_clean" #"middel_fusion_clean" #"middel_fusion_clean_drop" "middel_fusion_clean_drop_stage"
+encoder_arch="middel_fusion_clean_drop_stage" #"middel_fusion_clean" #"middel_fusion_clean_drop" "middel_fusion_clean_drop_stage"
 
 # fusion method
 dim_alignment=0
 len_alignment="padding_base_fbank"
-fusion_func="same_emb_cat" #"double_linear_gating_grad" #"same_emb_cat" #"linear_sum_gating"
+fusion_func="linear_sum_gating"
 pass_param=0
 fusion_feature_pre_encoder=1
 
@@ -102,26 +100,23 @@ add_bottom_encoder=0
 inter_ctc_layer=0
 unit_fusion_direct=0
 pre_down_sample_fusion=0
-pnet_drop_mode="drop_unit_with_epoch_eachp_fix"
+pnet_drop_mode="drop_unit_with_epoch_eachp"
 pnet_drop_value=0.8
 gate_init_func="None"
 begin_fusion_epoch=0
 pre_n_layer_before_ctc=0
-drop_fbank_p1=0.3
+drop_fbank_p1=1.5
 drop_unit_p1=0.0
-drop_epoch1=8
-drop_fbank_p2=0.6
-drop_unit_p2=0.2
-drop_epoch2=22
-drop_fbank_p3=0.3
+drop_epoch1=20
+drop_fbank_p2=0.0
+drop_unit_p2=1.5
+drop_epoch2=25
+drop_fbank_p3=0.4
 drop_unit_p3=0.0
-
-# grad constrain
-gating_grad_loss=None #"fbank_direction_new_fix_orth" #"fbank_direction_new_fix_target_fix_with_tensororth" #"fbank_direction_new_fix_orth"
 
 # dataset
 src_lang=en
-tgt_lang=es #es #fr #de
+tgt_lang=de
 lang=${src_lang}-${tgt_lang}
 
 dataset=mustc.${lang}
@@ -143,10 +138,7 @@ asr_vocab_prefix=spm_unigram10000_st_share
 st_vocab_prefix=spm_unigram10000_st_share
 
 org_data_dir=${root_data_dir}/data/${dataset}
-# data_dir=${root_data_dir}/data/${dataset}/st
-# data_dir=${root_data_dir}/data/${dataset}/st_4096
-# data_dir=${root_data_dir}/data/${dataset}/st_wavlm_2000
-data_dir=${root_data_dir}/data/${dataset}/st_wavlm_large_2k/
+data_dir=${root_data_dir}/data/${dataset}/st
 train_split=train
 valid_split=dev
 test_split=tst-COMMON
@@ -154,18 +146,17 @@ test_subset=dev,tst-COMMON
 
 # exp
 exp_prefix=$(date "+%m%d")
-#new_code@middel_fusion_drop_unit@LN@down_sample@ctc_f0.3_u0.3_inter0_after_fusion@layer_f0_u0share@double_linear_gating_grad@fbank_direction_fix@strict@drop_unit_with_epoch_eachp_fix@f.2_u.0_5epoch_f.6_u.2_25epoch_f.2_u.0
-extra_tag= #same_emb_cat@unit_wavlm_2000 #pretrain_asr_pretain_transformer@same_emb_cat #only_unit@unit_wavlm_2000 #double_linear_gating_grad@fbank_direction_new_fix_orth@unit_wavlm_2000 #double_linear_gating_grad@fbank_direction_new_fix_orth@drop_unit_with_epoch_eachp_fix@f.3_u.0_10epoch_f.5_u.0_25epoch_f.3_u.0@unit_wavlm_2000 #pretrain_asr_pretain_transformer@same_emb_cat
+extra_tag= #new_code@middel_fusion_drop_unit@LN@pre_fusion@down_sample@ctc_f0.3_u0.3_inter0_after_fusion@layer_f0_u0share@linear_sum_gating_Sigmoid@max_token@f1_u.0_20epoch_f.0_u1_25epoch_f.4_u.0
 extra_parameter=
 exp_tag=baseline
-exp_name=1005_su2t_base_nottune_baseline_same_emb_cat@unit_wavlm_2000
+exp_name=0808_su2t_base_nottune_baseline_new_code@middel_fusion_drop_unit@LN@pre_fusion@down_sample@ctc_f0.3_u0.3_inter0_after_fusion@layer_f0_u0share@linear_sum_gating_Sigmoid@max_token@f1_u.0_20epoch_f.0_u1_25epoch_f.4_u.0
 
 # config
 train_config=su2t_base_nottune
 
 # training setting
 fp16=1
-max_tokens=80000 #8000 #10000 #20000 #- #8000 #10000 #20000 #16000
+max_tokens=40000 #8000 #10000 #20000 #- #8000 #10000 #20000 #16000
 step_valid=0
 bleu_valid=0
 
@@ -363,7 +354,7 @@ if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
     # cp 修改的代码
     cp -r ${code_dir}/fairseq/models/speech_to_text ${model_dir}
     cp -r ${code_dir}/fairseq/criterions ${model_dir}
-    
+
     cmd="python3 -u ${code_dir}/fairseq_cli/train.py
         ${data_dir}
         --config-yaml ${data_config}
@@ -398,7 +389,6 @@ if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
         --drop-epoch2 ${drop_epoch2}
         --drop-fbank-p3 ${drop_fbank_p3}
         --drop-unit-p3 ${drop_unit_p3}
-        --gating-grad-loss ${gating_grad_loss}
         --pass-param ${pass_param}"
 
     if [[ $unit_fusion_direct -eq 1 ]]; then

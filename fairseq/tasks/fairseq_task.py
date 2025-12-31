@@ -91,30 +91,30 @@ class FairseqTask(object):
         self.dataset_to_epoch_iter = dict()
         self.state = StatefulContainer()
 
-        #########
-        self.data_st_mi = cfg.data + "/mi_score_for_x.vocab"
-        mi_file = open(self.data_st_mi, "r", encoding="utf-8")
-        mi_line = mi_file.readline()
-        self.mi_dict = {}
-        while mi_line:
-            mi_line_split = mi_line.strip("\n").split("\t")
-            mi_id = mi_line_split[0]
-            mi_value = mi_line_split[1]
-            self.mi_dict[int(mi_id)] = float(mi_value)
-            mi_line = mi_file.readline()
-        self.regular = True
-        if self.regular:
-            mean_value = 0
-            for key in self.mi_dict.keys():
-                mean_value += self.mi_dict[key]
-            mean_value = mean_value / len(self.mi_dict)
-            std_value = 0
-            for key in self.mi_dict.keys():
-                std_value += (self.mi_dict[key] - mean_value) ** 2
-            std_value = math.sqrt(std_value / len(self.mi_dict))
-            for key in self.mi_dict.keys():
-                self.mi_dict[key] = (self.mi_dict[key] - mean_value) / std_value
-        #########
+        # #########
+        # self.data_st_mi = cfg.data + "/mi_score_for_x.vocab"
+        # mi_file = open(self.data_st_mi, "r", encoding="utf-8")
+        # mi_line = mi_file.readline()
+        # self.mi_dict = {}
+        # while mi_line:
+        #     mi_line_split = mi_line.strip("\n").split("\t")
+        #     mi_id = mi_line_split[0]
+        #     mi_value = mi_line_split[1]
+        #     self.mi_dict[int(mi_id)] = float(mi_value)
+        #     mi_line = mi_file.readline()
+        # self.regular = True
+        # if self.regular:
+        #     mean_value = 0
+        #     for key in self.mi_dict.keys():
+        #         mean_value += self.mi_dict[key]
+        #     mean_value = mean_value / len(self.mi_dict)
+        #     std_value = 0
+        #     for key in self.mi_dict.keys():
+        #         std_value += (self.mi_dict[key] - mean_value) ** 2
+        #     std_value = math.sqrt(std_value / len(self.mi_dict))
+        #     for key in self.mi_dict.keys():
+        #         self.mi_dict[key] = (self.mi_dict[key] - mean_value) / std_value
+        # #########
 
     @classmethod
     def load_dictionary(cls, filename):
@@ -501,28 +501,12 @@ class FairseqTask(object):
         model.train()
         model.set_num_updates(update_num)
         with torch.autograd.profiler.record_function("forward"):
-            # loss, sample_size, logging_output = criterion(model, sample)
-            loss, sample_size, logging_output = criterion(model, sample, self.mi_dict, my_training_kwargs)
-        
+            loss, sample_size, logging_output = criterion(model, sample)
+            # loss, sample_size, logging_output = criterion(model, sample, self.mi_dict, my_training_kwargs)
         if ignore_grad:
             loss *= 0
         with torch.autograd.profiler.record_function("backward"):
             optimizer.backward(loss)
-            
-        # # for name, param in model.named_parameters():
-        # #     print(f"name is : {name}")
-        # #     print(f"param is : {param.requires_grad}")            
-        # #     if "cp_flag_3" not in name:
-        # #         # param.requires_grad = False
-        # #         print(f"param is : {param.grad}")
-        # #         if param.grad is not None:
-        # #             param.grad.zero_()
-        # #         print(f"param after is : {param.grad}")
-        # for name, param in model.named_parameters():
-        #     if "cp_flag_3" not in name:
-        #         if param.grad is not None:
-        #             param.grad.zero_()
-            
         return loss, sample_size, logging_output
 
     def valid_step(self, sample, model, criterion):
